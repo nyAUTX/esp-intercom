@@ -369,11 +369,12 @@ static void timer_cb(lv_timer_t *t)
 }
 
 // --------------------------------------------------------------------------
-// Brightness test: sweep the backlight 0 -> 100 % in 30 s and back in 30 s, repeating until
-// stopped by hand (button again, or leaving the settings). Shows the current level.
+// Brightness test: ramp the backlight 0 -> 100 % in 25 s, then jump back to 0 % and start
+// again, until stopped by hand (button again, or leaving the settings). Shows the level.
+// Note: 0 % = PWM duty 0 (pin constantly low) - the lowest this control can go.
 // --------------------------------------------------------------------------
 
-#define BL_PERIOD_MS  60000  // one full 0 -> 100 -> 0 cycle
+#define BL_RAMP_MS    25000  // one 0 -> 100 % ramp
 
 static lv_obj_t *s_bl_btn;
 static lv_obj_t *s_bl_value;
@@ -396,9 +397,8 @@ static void brightness_test_stop(void)
 static void brightness_test_cb(lv_timer_t *t)
 {
     const int64_t ms = esp_timer_get_time() / 1000 - s_bl_start_ms;
-    const int phase = (int)(ms % BL_PERIOD_MS);
-    const int half = BL_PERIOD_MS / 2;
-    const int pct = phase < half ? phase * 100 / half : (BL_PERIOD_MS - phase) * 100 / half;
+    const int phase = (int)(ms % BL_RAMP_MS);
+    const int pct = LV_MIN(100, phase * 101 / BL_RAMP_MS);  // reaches 100 % just before restarting
     if (pct != s_bl_last) {
         s_bl_last = pct;
         bsp_display_brightness_set(pct);
