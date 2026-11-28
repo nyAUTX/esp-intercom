@@ -1,4 +1,4 @@
 idf_component_register(
     SRCS "main.c"
     INCLUDE_DIRS "."
-    REQUIRES nvs_flash fermax_io net ui)
+    REQUIRES nvs_flash fermax_io net transit ui)

@@ -9,7 +9,9 @@ ESP-IDF v5.5 project for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5. See [../docs/
 | `main/` | `app_main`: start-up order (safe I/O, NVS, display, network) |
 | `components/fermax_io/` | Fermax 4+N interface: door opener, buzzer mute, hook, call detect |
 | `components/net/` | Wi-Fi through the ESP32-C6 (esp_hosted / esp_wifi_remote), SNTP, timezone |
-| `components/ui/` | LVGL screens (currently clock + status) |
+| `components/transit/` | Wiener Linien + ÖBB fetching, parsers, board model, station config (`src/board_config.c`) |
+| `components/ui/` | LVGL screens: clock, departure board (tap a row = opposite direction), status |
+| `test/` | Host-side parser/model tests with captured API fixtures |
 
 ## Build and flash (PowerShell)
 
@@ -42,6 +44,23 @@ The default build targets **rev3.x** silicon (the Waveshare default). If the boo
 ```powershell
 idf.py -DP4_SILICON=rev1_3 -B build-rev1_3 build
 ```
+
+## Host tests
+
+The parsers and board model are plain C. They run on the PC against real API responses in `test/fixtures/`, using Cygwin gcc and the cJSON source that ships with ESP-IDF:
+
+```powershell
+C:\cygwin64\bin\sh.exe -lc "cd /cygdrive/d/GIT/esp-intercom/firmware && sh test/run_tests.sh"
+```
+
+## Departure board
+
+Configured in `components/transit/src/board_config.c`:
+
+- Stop: Praterstern.
+- Rows: U2, U1, O (Wiener Linien), S-Bahn (ÖBB).
+- Each row has a default direction and an opposite one; tapping a row shows the opposite for 30 s.
+- Departures less than 5 minutes away are hidden.
 
 ## Pin map (Fermax interface)
 

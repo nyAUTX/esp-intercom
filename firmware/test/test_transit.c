@@ -1,0 +1,265 @@
+// Host-side tests for the transit parsers and board model.
+// Build + run: test/run_tests.sh
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "board.h"
+#include "transit_parse.h"
+#include "vienna_time.h"
+
+static int g_failures;
+static int g_checks;
+
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        g_checks++;                                                              \
+        if (!(cond)) {                                                           \
+            g_failures++;                                                        \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);     \
+        }                                                                        \
+    } while (0)
+
+#define CHECK_EQ_I64(a, b)                                                                       \
+    do {                                                                                         \
+        g_checks++;                                                                              \
+        long long _a = (long long)(a), _b = (long long)(b);                                      \
+        if (_a != _b) {                                                                          \
+            g_failures++;                                                                        \
+            fprintf(stderr, "FAIL %s:%d: %s == %lld, expected %lld\n", __FILE__, __LINE__, #a, _a, _b); \
+        }                                                                                        \
+    } while (0)
+
+static char *read_file(const char *dir, const char *name, size_t *len)
+{
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        fprintf(stderr, "cannot open %s\n", path);
+        exit(2);
+    }
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *buf = malloc((size_t)n + 1);
+    if (fread(buf, 1, (size_t)n, f) != (size_t)n) {
+        exit(2);
+    }
+    buf[n] = '\0';
+    fclose(f);
+    *len = (size_t)n;
+    return buf;
+}
+
+// --- time -------------------------------------------------------------------
+
+static void test_time(void)
+{
+    CHECK_EQ_I64(vt_utc_from_civil(2027, 1, 1, 0, 0, 0), 1798761600);
+    CHECK_EQ_I64(vt_vienna_to_utc(2026, 11, 28, 16, 38), 1795880280);  // CET
+    CHECK_EQ_I64(vt_vienna_to_utc(2026, 7, 1, 12, 0), 1782900000);     // CEST
+    CHECK_EQ_I64(vt_vienna_to_utc(2026, 3, 29, 1, 30), 1774744200);    // before spring switch
+    CHECK_EQ_I64(vt_vienna_to_utc(2026, 3, 29, 3, 30), 1774747800);    // after spring switch
+    CHECK_EQ_I64(vt_vienna_to_utc(2026, 10, 25, 1, 30), 1792884600);   // still CEST
+    CHECK_EQ_I64(vt_vienna_to_utc(2026, 10, 25, 3, 30), 1792895400);   // CET again
+
+    int64_t t = 0;
+    CHECK(vt_parse_iso8601("2026-11-28T15:50:25.000+0100", &t));
+    CHECK_EQ_I64(t, 1795877425);
+    CHECK(vt_parse_iso8601("2026-11-28T14:50:25Z", &t));
+    CHECK_EQ_I64(t, 1795877425);
+    CHECK(vt_parse_iso8601("2026-11-28T16:50:25+02:00", &t));
+    CHECK_EQ_I64(t, 1795877425);
+    CHECK(!vt_parse_iso8601("garbage", &t));
+    CHECK(!vt_parse_iso8601("2026-11-28T15:50:25", &t));  // offset required
+}
+
+// --- board model ------------------------------------------------------------
+
+static void test_board(void)
+{
+    board_dir_data_t d;
+    board_dir_clear(&d);
+    const int64_t now = 1000000;
+    // Insert out of order, including one too soon (3 min).
+    board_dir_add(&d, now + 14 * 60 + 30, true);
+    board_dir_add(&d, now + 3 * 60, true);
+    board_dir_add(&d, now + 6 * 60, false);
+    board_dir_add(&d, now + 10 * 60, true);
+    board_dir_add(&d, now + 20 * 60, true);
+    CHECK(d.count == 5);
+    for (int i = 1; i < d.count; i++) {
+        CHECK(d.deps[i - 1].when <= d.deps[i].when);
+    }
+
+    int mins[BOARD_SHOW_DEPS];
+    bool rt[BOARD_SHOW_DEPS];
+    int n = board_next(&d, now, 5, mins, rt, BOARD_SHOW_DEPS);
+    CHECK(n == 3);
+    CHECK(mins[0] == 6 && !rt[0]);
+    CHECK(mins[1] == 10 && rt[1]);
+    CHECK(mins[2] == 14);  // 14:30 rounds down
+
+    // Exactly 5:00 away is shown, 4:59 is not.
+    board_dir_clear(&d);
+    board_dir_add(&d, now + 5 * 60 - 1, true);
+    board_dir_add(&d, now + 5 * 60, true);
+    n = board_next(&d, now, 5, mins, rt, BOARD_SHOW_DEPS);
+    CHECK(n == 1 && mins[0] == 5);
+
+    // Overflow keeps the earliest BOARD_MAX_DEPS.
+    board_dir_clear(&d);
+    for (int i = BOARD_MAX_DEPS + 5; i > 0; i--) {
+        board_dir_add(&d, now + i * 60, true);
+    }
+    CHECK(d.count == BOARD_MAX_DEPS);
+    CHECK(d.deps[0].when == now + 60);
+    CHECK(d.deps[BOARD_MAX_DEPS - 1].when == now + BOARD_MAX_DEPS * 60);
+}
+
+// --- Wiener Linien ----------------------------------------------------------
+
+typedef struct {
+    board_row_data_t rows[8];
+    int total;
+} collect_t;
+
+static void wl_collect(void *ctx, int rbl, const char *line, int64_t when, bool realtime)
+{
+    collect_t *c = ctx;
+    c->total++;
+    for (size_t r = 0; r < g_board_row_count; r++) {
+        const board_row_cfg_t *cfg = &g_board_rows[r];
+        if (cfg->src != TRANSIT_SRC_WL || strcmp(cfg->line_match, line) != 0) {
+            continue;
+        }
+        for (int d = 0; d < BOARD_DIRS; d++) {
+            if (cfg->dir[d].wl_rbl == rbl) {
+                board_dir_add(&c->rows[r].dir[d], when, realtime);
+            }
+        }
+    }
+}
+
+static void test_wl(const char *fixtures)
+{
+    size_t len;
+    char *json = read_file(fixtures, "wl_praterstern.json", &len);
+    collect_t c;
+    memset(&c, 0, sizeof(c));
+    const int n = wl_parse_monitor(json, len, wl_collect, &c);
+    CHECK(n > 0);
+    CHECK(n == c.total);
+    printf("  WL: %d departures\n", n);
+
+    for (size_t r = 0; r < g_board_row_count; r++) {
+        if (g_board_rows[r].src != TRANSIT_SRC_WL) {
+            continue;
+        }
+        for (int d = 0; d < BOARD_DIRS; d++) {
+            const board_dir_data_t *dd = &c.rows[r].dir[d];
+            printf("    %-3s -> %-18s %2d deps\n", g_board_rows[r].badge, g_board_rows[r].dir[d].label, dd->count);
+            CHECK(dd->count > 0);
+            for (int i = 1; i < dd->count; i++) {
+                CHECK(dd->deps[i - 1].when <= dd->deps[i].when);
+            }
+            // Captured 2026-11-28 ~16:38 CET: everything must be on that evening.
+            CHECK(dd->count == 0 || (dd->deps[0].when > 1795870000 && dd->deps[0].when < 1795900000));
+        }
+    }
+
+    CHECK(wl_parse_monitor("{\"data\":{}}", 11, wl_collect, &c) == -1);
+    CHECK(wl_parse_monitor("not json", 8, wl_collect, &c) == -1);
+    free(json);
+}
+
+// --- ÖBB --------------------------------------------------------------------
+
+typedef struct {
+    int s_bahn;
+    int other;
+    int realtime;
+    int64_t first;
+    char first_dest[96];
+    bool dest_ascii_ok;
+} oebb_collect_t;
+
+static void oebb_collect(void *ctx, const char *product, const char *dest, int64_t when, bool realtime)
+{
+    oebb_collect_t *c = ctx;
+    if (strncmp(product, "S ", 2) == 0) {
+        if (c->s_bahn == 0) {
+            c->first = when;
+            snprintf(c->first_dest, sizeof(c->first_dest), "%s", dest);
+        }
+        c->s_bahn++;
+    } else {
+        c->other++;
+    }
+    c->realtime += realtime;
+    if (strchr(dest, '<') || strchr(dest, '&')) {
+        c->dest_ascii_ok = false;  // tags/entities must be gone
+    }
+}
+
+static void test_oebb(const char *fixtures)
+{
+    size_t len;
+    char *body = read_file(fixtures, "oebb_praterstern_north.txt", &len);
+    oebb_collect_t c = { .dest_ascii_ok = true };
+    int n = oebb_parse_stboard(body, len, oebb_collect, &c);
+    printf("  OEBB north: %d departures (%d S-Bahn, %d other, %d real-time), first S to %s\n",
+           n, c.s_bahn, c.other, c.realtime, c.first_dest);
+    CHECK(n > 0);
+    CHECK(c.s_bahn > 0);
+    CHECK(c.dest_ascii_ok);
+    CHECK(c.first > 1795870000 && c.first < 1795900000);
+    free(body);
+
+    body = read_file(fixtures, "oebb_praterstern_south.txt", &len);
+    memset(&c, 0, sizeof(c));
+    c.dest_ascii_ok = true;
+    n = oebb_parse_stboard(body, len, oebb_collect, &c);
+    printf("  OEBB south: %d departures (%d S-Bahn) - Stammstrecke closed\n", n, c.s_bahn);
+    CHECK(n >= 0);
+    CHECK(c.s_bahn == 0);
+    CHECK(c.dest_ascii_ok);
+    free(body);
+
+    // Latin-1 + entity + tag handling, real-time and cancellation.
+    const char *synthetic =
+        "journeysObj = {\"journey\":["
+        "{\"ti\":\"23:58\",\"da\":\"28.11.2026\",\"pr\":\"S 1\",\"st\":\"<b>G\xE4nserndorf</b>\",\"rt\":false},"
+        "{\"ti\":\"23:59\",\"da\":\"28.11.2026\",\"pr\":\"S 2\",\"st\":\"Wiedner G&#252;rtel &amp; Co\","
+        "\"rt\":{\"status\":null,\"dlm\":\"3\",\"dlt\":\"00:02\",\"dld\":\"29.11.2026\"}},"
+        "{\"ti\":\"23:59\",\"da\":\"28.11.2026\",\"pr\":\"S 3\",\"st\":\"X\",\"rt\":{\"status\":\"Ausfall\"}}"
+        "],\"maxJ\":3}\n";
+    memset(&c, 0, sizeof(c));
+    c.dest_ascii_ok = true;
+    n = oebb_parse_stboard(synthetic, strlen(synthetic), oebb_collect, &c);
+    CHECK(n == 2);                 // cancelled train skipped
+    CHECK(c.realtime == 1);
+    CHECK(strcmp(c.first_dest, "G\xC3\xA4nserndorf") == 0);  // UTF-8 "Gänserndorf"
+    CHECK_EQ_I64(c.first, vt_vienna_to_utc(2026, 11, 28, 23, 58));
+
+    char out[64];
+    oebb_clean_text("Wiedner G&#252;rtel &amp; Co", 28, out, sizeof(out));
+    CHECK(strcmp(out, "Wiedner G\xC3\xBCrtel & Co") == 0);
+    oebb_clean_text("<b>Wien</b> Mitte", 17, out, sizeof(out));
+    CHECK(strcmp(out, "Wien Mitte") == 0);
+    oebb_clean_text("abcdef", 6, out, 4);
+    CHECK(strcmp(out, "abc") == 0);
+
+    CHECK(oebb_parse_stboard("no json here", 12, oebb_collect, &c) == -1);
+}
+
+int main(int argc, char **argv)
+{
+    const char *fixtures = argc > 1 ? argv[1] : "test/fixtures";
+    test_time();
+    test_board();
+    test_wl(fixtures);
+    test_oebb(fixtures);
+    printf("%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures ? 1 : 0;
+}

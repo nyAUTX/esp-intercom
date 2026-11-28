@@ -1,0 +1,326 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "esp_heap_caps.h"
+#include "esp_http_client.h"
+#include "esp_crt_bundle.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "net.h"
+#include "transit.h"
+#include "transit_parse.h"
+
+static const char *TAG = "transit";
+
+#define MAX_ROWS            8
+#define WL_PERIOD_S         30   // Wiener Linien asks for moderate polling
+#define OEBB_PERIOD_S       60
+#define RETRY_PERIOD_S      15
+#define HTTP_MAX_BODY       (256 * 1024)
+#define URL_MAX             512
+
+#define WL_URL_BASE   "https://www.wienerlinien.at/ogd_realtime/monitor?"
+#define OEBB_URL_FMT  "https://fahrplan.oebb.at/bin/stboard.exe/dn?L=vs_scotty.vs_liveticker" \
+                      "&evaId=%s&dirInput=%s&boardType=dep&start=yes&showJourneys=20"        \
+                      "&additionalTime=0&outputMode=tickerDataOnly&productsFilter=1111111111111"
+
+static SemaphoreHandle_t s_lock;
+static board_row_data_t s_rows[MAX_ROWS];
+static transit_status_t s_status;
+
+// Scratch data owned by the fetch task (static to keep it off the stack).
+static board_row_data_t s_tmp[MAX_ROWS];
+
+typedef struct {
+    char  *data;
+    size_t len;
+    size_t cap;
+} http_buf_t;
+
+static http_buf_t s_body;
+
+// --------------------------------------------------------------------------
+// HTTP
+// --------------------------------------------------------------------------
+
+static esp_err_t on_http_event(esp_http_client_event_t *e)
+{
+    http_buf_t *b = e->user_data;
+    if (e->event_id != HTTP_EVENT_ON_DATA || e->data_len <= 0) {
+        return ESP_OK;
+    }
+    const size_t need = b->len + (size_t)e->data_len + 1;
+    if (need > b->cap) {
+        size_t cap = b->cap ? b->cap : 16 * 1024;
+        while (cap < need) {
+            cap *= 2;
+        }
+        if (cap > HTTP_MAX_BODY) {
+            ESP_LOGE(TAG, "response too large");
+            return ESP_FAIL;
+        }
+        char *p = heap_caps_realloc(b->data, cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (p == NULL) {
+            p = realloc(b->data, cap);
+        }
+        if (p == NULL) {
+            return ESP_ERR_NO_MEM;
+        }
+        b->data = p;
+        b->cap = cap;
+    }
+    memcpy(b->data + b->len, e->data, (size_t)e->data_len);
+    b->len += (size_t)e->data_len;
+    b->data[b->len] = '\0';
+    return ESP_OK;
+}
+
+static bool http_get(const char *url, http_buf_t *body)
+{
+    body->len = 0;
+    esp_http_client_config_t cfg = {
+        .url = url,
+        .event_handler = on_http_event,
+        .user_data = body,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .timeout_ms = 10000,
+        .buffer_size = 4096,
+        .user_agent = "esp-intercom/0.1",
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&cfg);
+    if (client == NULL) {
+        return false;
+    }
+    esp_err_t err = esp_http_client_perform(client);
+    const int status = esp_http_client_get_status_code(client);
+    esp_http_client_cleanup(client);
+
+    if (err != ESP_OK || status != 200 || body->len == 0) {
+        ESP_LOGW(TAG, "GET failed (%s, HTTP %d, %u bytes): %.80s",
+                 esp_err_to_name(err), status, (unsigned)body->len, url);
+        return false;
+    }
+    return true;
+}
+
+// --------------------------------------------------------------------------
+// Wiener Linien
+// --------------------------------------------------------------------------
+
+static void wl_on_dep(void *ctx, int rbl, const char *line, int64_t when, bool realtime)
+{
+    for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
+        const board_row_cfg_t *cfg = &g_board_rows[r];
+        if (cfg->src != TRANSIT_SRC_WL || strcmp(cfg->line_match, line) != 0) {
+            continue;
+        }
+        for (int d = 0; d < BOARD_DIRS; d++) {
+            if (cfg->dir[d].wl_rbl == rbl) {
+                board_dir_add(&s_tmp[r].dir[d], when, realtime);
+            }
+        }
+    }
+}
+
+static bool fetch_wl(void)
+{
+    char url[URL_MAX];
+    size_t n = snprintf(url, sizeof(url), "%s", WL_URL_BASE);
+    bool any = false;
+    for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
+        if (g_board_rows[r].src != TRANSIT_SRC_WL) {
+            continue;
+        }
+        for (int d = 0; d < BOARD_DIRS; d++) {
+            n += snprintf(url + n, sizeof(url) - n, "%sstopId=%d", any ? "&" : "", g_board_rows[r].dir[d].wl_rbl);
+            any = true;
+        }
+    }
+    if (!any) {
+        return true;
+    }
+
+    if (!http_get(url, &s_body)) {
+        return false;
+    }
+    memset(s_tmp, 0, sizeof(s_tmp));
+    const int deps = wl_parse_monitor(s_body.data, s_body.len, wl_on_dep, NULL);
+    if (deps < 0) {
+        ESP_LOGW(TAG, "WL: malformed response");
+        return false;
+    }
+
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
+        if (g_board_rows[r].src == TRANSIT_SRC_WL) {
+            s_rows[r] = s_tmp[r];
+        }
+    }
+    s_status.wl_updated = time(NULL);
+    xSemaphoreGive(s_lock);
+    ESP_LOGI(TAG, "WL: %d departures", deps);
+    return true;
+}
+
+// --------------------------------------------------------------------------
+// ÖBB
+// --------------------------------------------------------------------------
+
+typedef struct {
+    const char *via;
+} oebb_ctx_t;
+
+static void oebb_on_dep(void *ctx, const char *product, const char *dest, int64_t when, bool realtime)
+{
+    const oebb_ctx_t *c = ctx;
+    for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
+        const board_row_cfg_t *cfg = &g_board_rows[r];
+        if (cfg->src != TRANSIT_SRC_OEBB || strncmp(product, cfg->line_match, strlen(cfg->line_match)) != 0) {
+            continue;
+        }
+        for (int d = 0; d < BOARD_DIRS; d++) {
+            if (cfg->dir[d].oebb_via && strcmp(cfg->dir[d].oebb_via, c->via) == 0) {
+                board_dir_add(&s_tmp[r].dir[d], when, realtime);
+            }
+        }
+    }
+}
+
+static bool fetch_oebb(void)
+{
+    // One request per distinct direction filter ("via" station).
+    const char *done[MAX_ROWS * BOARD_DIRS];
+    size_t done_n = 0;
+    bool all_ok = true;
+    bool any_ok = false;
+    bool dir_ok[MAX_ROWS][BOARD_DIRS] = { 0 };
+
+    memset(s_tmp, 0, sizeof(s_tmp));
+    for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
+        if (g_board_rows[r].src != TRANSIT_SRC_OEBB) {
+            continue;
+        }
+        for (int d = 0; d < BOARD_DIRS; d++) {
+            const char *via = g_board_rows[r].dir[d].oebb_via;
+            if (via == NULL) {
+                continue;
+            }
+            bool seen = false;
+            for (size_t i = 0; i < done_n; i++) {
+                seen |= strcmp(done[i], via) == 0;
+            }
+            if (seen) {
+                continue;
+            }
+            done[done_n++] = via;
+
+            char url[URL_MAX];
+            snprintf(url, sizeof(url), OEBB_URL_FMT, g_board_oebb_station, via);
+            oebb_ctx_t ctx = { .via = via };
+            const bool ok = http_get(url, &s_body) &&
+                            oebb_parse_stboard(s_body.data, s_body.len, oebb_on_dep, &ctx) >= 0;
+            all_ok &= ok;
+            any_ok |= ok;
+            if (!ok) {
+                continue;
+            }
+            // Mark every row/direction served by this request as fresh.
+            for (size_t r2 = 0; r2 < g_board_row_count && r2 < MAX_ROWS; r2++) {
+                for (int d2 = 0; d2 < BOARD_DIRS; d2++) {
+                    const char *v2 = g_board_rows[r2].dir[d2].oebb_via;
+                    if (g_board_rows[r2].src == TRANSIT_SRC_OEBB && v2 && strcmp(v2, via) == 0) {
+                        dir_ok[r2][d2] = true;
+                    }
+                }
+            }
+        }
+    }
+    if (done_n == 0) {
+        return true;
+    }
+
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
+        for (int d = 0; d < BOARD_DIRS; d++) {
+            if (dir_ok[r][d]) {
+                s_rows[r].dir[d] = s_tmp[r].dir[d];  // keep old data for failed directions
+            }
+        }
+    }
+    if (any_ok) {
+        s_status.oebb_updated = time(NULL);
+    }
+    xSemaphoreGive(s_lock);
+    if (any_ok) {
+        ESP_LOGI(TAG, "OEBB: updated (%s)", all_ok ? "all directions" : "partial");
+    }
+    return all_ok;
+}
+
+// --------------------------------------------------------------------------
+// Task
+// --------------------------------------------------------------------------
+
+static void set_error(bool *flag, bool error)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    *flag = error;
+    xSemaphoreGive(s_lock);
+}
+
+static void transit_task(void *arg)
+{
+    int64_t next_wl = 0;
+    int64_t next_oebb = 0;
+    for (;;) {
+        if (net_get_status().state != NET_STATE_CONNECTED || !net_time_synced()) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            continue;
+        }
+        const int64_t now = esp_timer_get_time() / 1000000;  // monotonic seconds
+        if (now >= next_wl) {
+            const bool ok = fetch_wl();
+            set_error(&s_status.wl_error, !ok);
+            next_wl = now + (ok ? WL_PERIOD_S : RETRY_PERIOD_S);
+        }
+        if (now >= next_oebb) {
+            const bool ok = fetch_oebb();
+            set_error(&s_status.oebb_error, !ok);
+            next_oebb = now + (ok ? OEBB_PERIOD_S : RETRY_PERIOD_S);
+        }
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+}
+
+esp_err_t transit_start(void)
+{
+    if (g_board_row_count > MAX_ROWS) {
+        ESP_LOGW(TAG, "only the first %d board rows are used", MAX_ROWS);
+    }
+    s_lock = xSemaphoreCreateMutex();
+    if (s_lock == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    if (xTaskCreate(transit_task, "transit", 12 * 1024, NULL, 4, NULL) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
+void transit_snapshot(board_row_data_t *rows, size_t max_rows, transit_status_t *status)
+{
+    const size_t n = g_board_row_count < max_rows ? g_board_row_count : max_rows;
+    if (s_lock == NULL) {
+        memset(rows, 0, n * sizeof(*rows));
+        memset(status, 0, sizeof(*status));
+        return;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    memcpy(rows, s_rows, (n < MAX_ROWS ? n : MAX_ROWS) * sizeof(*rows));
+    *status = s_status;
+    xSemaphoreGive(s_lock);
+}

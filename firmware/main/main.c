@@ -6,6 +6,7 @@
 
 #include "fermax_io.h"
 #include "net.h"
+#include "transit.h"
 #include "ui.h"
 
 static const char *TAG = "main";
@@ -44,6 +45,9 @@ void app_main(void)
 
     // 4. Network: Wi-Fi via ESP32-C6, SNTP, timezone.
     ESP_ERROR_CHECK(net_start());
+
+    // 5. Departure data (waits for Wi-Fi + time on its own).
+    ESP_ERROR_CHECK(transit_start());
 
     ESP_LOGI(TAG, "esp-intercom started");
 }

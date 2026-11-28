@@ -1,0 +1,35 @@
+#pragma once
+// Parsers for the Wiener Linien and ÖBB responses. Pure C + cJSON, host-testable.
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/** Called once per departure found in a Wiener Linien monitor response. */
+typedef void (*wl_dep_cb_t)(void *ctx, int rbl, const char *line, int64_t when, bool realtime);
+
+/**
+ * Parse a Wiener Linien /ogd_realtime/monitor response.
+ * Uses timeReal when present (realtime = true), else timePlanned.
+ * Returns the number of departures reported, or -1 on a malformed response.
+ */
+int wl_parse_monitor(const char *json, size_t len, wl_dep_cb_t cb, void *ctx);
+
+/** Called once per departure in an ÖBB stboard.exe response (cancelled ones skipped). */
+typedef void (*oebb_dep_cb_t)(void *ctx, const char *product, const char *destination,
+                              int64_t when, bool realtime);
+
+/**
+ * Parse an ÖBB stboard.exe "tickerDataOnly" response ("journeysObj = {...}",
+ * ISO-8859-1 encoded). Times are converted from Vienna local time to UTC.
+ * Returns the number of departures reported, or -1 on a malformed response.
+ */
+int oebb_parse_stboard(const char *body, size_t len, oebb_dep_cb_t cb, void *ctx);
+
+/**
+ * Clean an ÖBB text field that has already been converted to UTF-8: decode
+ * HTML entities (&#252; &amp; ...) and strip tags (<b>...</b>).
+ * Always NUL-terminates; truncates to out_size (may cut a multi-byte char only
+ * at the very end, which LVGL tolerates).
+ */
+void oebb_clean_text(const char *in, size_t in_len, char *out, size_t out_size);

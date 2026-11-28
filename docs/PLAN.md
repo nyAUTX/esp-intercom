@@ -240,6 +240,22 @@ typedef struct {
 - Sort by `estimated` and group optionally by direction ("stadteinwärts / stadtauswärts").
 - Countdown is computed locally from `estimated − now` (SNTP-synced, TZ `CET-1CEST,M3.5.0,M10.5.0/3`). The display updates every second without new requests.
 
+### 2.4 Board configuration: Praterstern (implemented in `firmware/components/transit/src/board_config.c`)
+
+One row per line. The row shows the default direction; tapping it shows the opposite direction for 30 s. Each row shows the next 3 departures that are **≥ 5 min** away (closer ones can't be reached on foot). Format: `[U2] Karlsplatz   6  10  14  min`, with the badge in the line colour.
+
+| Row | Source | Default direction | Opposite (tap) |
+|---|---|---|---|
+| U2 | WL | RBL 4260 → Karlsplatz | RBL 4263 → Seestadt / Aspernstraße |
+| U1 | WL | RBL 4112 → Oberlaa / Alaudagasse | RBL 4117 → Leopoldau |
+| O | WL | RBL 3450 → Raxstraße (via Wien Mitte) | RBL 311 → Bruno-Marek-Allee |
+| S | ÖBB | evaId 8100349, `dirInput=8100449` (Wien Mitte) | `dirInput=1292101` (Floridsdorf) |
+
+- Directions are matched by **stop / platform** (WL RBL) or **direction filter** (ÖBB `dirInput`), never by end stop. Short-turn trains therefore stay in the right row.
+- ÖBB returns WL lines too. Only products starting with `S ` are used for the S row (REX excluded).
+- **S-Bahn Stammstrecke closure:** Praterstern – Hauptbahnhof is closed from 2026-09-07 until end of October 2027. Until then the "Wien Mitte" S-Bahn direction shows *keine Abfahrten*; tap for Floridsdorf.
+- Fonts: Montserrat Medium (OFL), embedded as TTF and rendered with LVGL TinyTTF, so ä/ö/ü/ß render at every size.
+
 ---
 
 ## 3. Firmware architecture

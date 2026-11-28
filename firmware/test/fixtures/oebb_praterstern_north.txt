@@ -1,0 +1,25 @@
+journeysObj = {
+"headTexts":["Zeit","Fahrt","Nach","Steig","Abfahrten","Aktuell","Ankunft"],
+"stationName":"Wien Praterstern Bahnhof",
+"stationEvaId":"8100349",
+"boardType":"dep",
+"imgPath":"/hafas-res/img/",
+"iconProductsSubPath":"vs_oebb/",
+"rtInfo":true,
+"journey":[
+{"id":"789928110","ti":"16:38","da":"28.11.2026","pr":"S 3","st":"Hollabrunn","lastStop":"Hollabrunn Bahnhof","ati":"17:38","tr":"3","trChg":false,"rt":false,"rta":false}   
+,{"id":"78282814","ti":"16:44","da":"28.11.2026","pr":"S 1","st":"Wien Floridsdorf","lastStop":"Wien Floridsdorf Bahnhof","ati":"16:52","tr":"2","trChg":false,"rt":false,"rta":false}   
+,{"id":"79167814","ti":"16:47","da":"28.11.2026","pr":"REX 2","st":"Wien Floridsdorf","lastStop":"Wien Floridsdorf Bahnhof","ati":"16:55","tr":"","trChg":false,"rt":false,"rta":false}   
+,{"id":"792658111","ti":"16:50","da":"28.11.2026","pr":"S 1","st":"Marchegg","lastStop":"Marchegg Bahnhof","ati":"17:45","tr":"3","trChg":false,"rt":false,"rta":false}   
+,{"id":"79155819","ti":"16:56","da":"28.11.2026","pr":"S 2","st":"Wolkersdorf","lastStop":"Wolkersdorf im Weinviertel Bahnhof","ati":"17:27","tr":"2","trChg":false,"rt":false,"rta":false}   
+,{"id":"94362815","ti":"17:02","da":"28.11.2026","pr":"REX 3","st":"Znojmo","lastStop":"Znojmo","ati":"18:36","tr":"1","trChg":false,"rt":false,"rta":false}   
+,{"id":"78961810","ti":"17:08","da":"28.11.2026","pr":"S 4","st":"Absdorf-Hippersdorf","lastStop":"Absdorf b.Tulln-Hippersdorf Bahnhof","ati":"17:59","tr":"2","trChg":false,"rt":false,"rta":false}   
+,{"id":"78289815","ti":"17:14","da":"28.11.2026","pr":"S 1","st":"Wien Floridsdorf","lastStop":"Wien Floridsdorf Bahnhof","ati":"17:22","tr":"3","trChg":false,"rt":false,"rta":false}   
+,{"id":"79183815","ti":"17:17","da":"28.11.2026","pr":"S 2","st":"Wien Floridsdorf","lastStop":"Wien Floridsdorf Bahnhof","ati":"17:25","tr":"","trChg":false,"rt":false,"rta":false}   
+,{"id":"792588112","ti":"17:20","da":"28.11.2026","pr":"S 1","st":"G&#228;nserndorf","lastStop":"G&#228;nserndorf Bahnhof","ati":"18:02","tr":"2","trChg":false,"rt":false,"rta":false}   
+,{"id":"79170814","ti":"17:26","da":"28.11.2026","pr":"S 2","st":"Mistelbach/Zaya","lastStop":"Mistelbach/Zaya Bahnhof","ati":"18:29","tr":"1","trChg":false,"rt":false,"rta":false}   
+,{"id":"78299812","ti":"17:32","da":"28.11.2026","pr":"S 1","st":"Wien Floridsdorf","lastStop":"Wien Floridsdorf Bahnhof","ati":"17:40","tr":"2","trChg":true,"rt":false,"rta":false}   
+,{"id":"789928111","ti":"17:38","da":"28.11.2026","pr":"S 3","st":"Hollabrunn","lastStop":"Hollabrunn Bahnhof","ati":"18:38","tr":"3","trChg":false,"rt":false,"rta":false}   
+],
+"maxJ":12
+}
