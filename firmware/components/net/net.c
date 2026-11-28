@@ -10,6 +10,7 @@
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
+#include "esp_sntp.h"
 #include "nvs.h"
 #include "net.h"
 
@@ -201,6 +202,11 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_status.failed_attempts = 0;
         portEXIT_CRITICAL(&s_lock);
         set_status(NET_STATE_CONNECTED, e->ip_info.ip.addr);
+        // SNTP was started at boot without a network and backs off after each
+        // failed attempt (up to minutes). Restart it now for an immediate sync.
+        if (!s_time_synced) {
+            esp_sntp_restart();
+        }
     }
 }
 

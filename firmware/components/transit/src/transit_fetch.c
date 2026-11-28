@@ -162,7 +162,10 @@ static bool fetch_wl(void)
     }
     s_status.wl_updated = time(NULL);
     xSemaphoreGive(s_lock);
-    ESP_LOGI(TAG, "WL: %d departures", deps);
+    ESP_LOGI(TAG, "WL: %d departures (free internal %u KB, DMA largest block %u KB, PSRAM %u KB)", deps,
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
     return true;
 }
 
