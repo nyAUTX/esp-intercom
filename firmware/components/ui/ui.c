@@ -414,14 +414,14 @@ static void build_row(lv_obj_t *parent, size_t i)
 
     r->label = text_label(r->row, g_ui_font.label, COLOR_TEXT, "");
     lv_obj_set_flex_grow(r->label, 1);
-    // One line high, otherwise long names ("Bruno-Marek-Allee") wrap instead of getting "...".
+    // One or two lines high (see label_fit): long names wrap once, beyond that "...".
     lv_obj_set_height(r->label, lv_font_get_line_height(g_ui_font.label));
     lv_label_set_long_mode(r->label, LV_LABEL_LONG_MODE_DOTS);
 
     for (int k = 0; k < BOARD_SHOW_DEPS; k++) {
         // Fixed-width cell, number right-aligned in it: keeps the three times evenly spaced and
         // leaves room for the live / aeroplane icons left of two-digit numbers.
-        min_cell_create(&r->cell[k], r->row, g_ui_font.minutes, 96, 110, -4);
+        min_cell_create(&r->cell[k], r->row, g_ui_font.minutes, 80, 110, -4);
     }
 
     r->empty = text_label(r->row, g_ui_font.small, COLOR_MUTED, "keine Abfahrten");
@@ -480,6 +480,18 @@ static void update_row(size_t i, const board_row_data_t *data, int64_t now, bool
     }
     if (strcmp(lv_label_get_text(r->label), text) != 0) {
         lv_label_set_text(r->label, text);
+    }
+    // Height: one line if the text fits, otherwise two (DOTS shortens anything beyond).
+    // Measured each time because the label's width is only known after the first layout.
+    const int32_t line_h = lv_font_get_line_height(g_ui_font.label);
+    const int32_t avail = lv_obj_get_content_width(r->label);
+    if (avail > 0) {
+        lv_point_t sz;
+        lv_text_get_size(&sz, text, g_ui_font.label, 0, 0, avail, LV_TEXT_FLAG_NONE);
+        const int32_t want = sz.y > line_h ? 2 * line_h : line_h;
+        if (lv_obj_get_height(r->label) != want) {
+            lv_obj_set_height(r->label, want);
+        }
     }
     // Yellow when the next train ends early (short-turn), e.g. U2 to Aspernstraße instead of
     // Seestadt, U1 to Alaudagasse instead of Oberlaa: the configured label is the terminus.
