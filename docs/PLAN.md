@@ -249,11 +249,12 @@ One row per line. The row shows the default direction; tapping it shows the oppo
 | U2 | WL | RBL 4260 → Karlsplatz | RBL 4263 → Seestadt / Aspernstraße |
 | U1 | WL | RBL 4112 → Oberlaa / Alaudagasse | RBL 4117 → Leopoldau |
 | O | WL | RBL 3450 → Raxstraße (via Wien Mitte) | RBL 311 → Bruno-Marek-Allee |
-| S | ÖBB | evaId 8100349, `dirInput=8100449` (Wien Mitte) | `dirInput=1292101` (Floridsdorf) |
+| S | ÖBB | evaId 8100349, `dirInput=8101433` (Rennweg) | `dirInput=1292101` (Floridsdorf) |
 
 - Directions are matched by **stop / platform** (WL RBL) or **direction filter** (ÖBB `dirInput`), never by end stop. Short-turn trains therefore stay in the right row.
 - ÖBB returns WL lines too. Only products starting with `S ` are used for the S row (REX excluded).
-- **S-Bahn Stammstrecke closure:** Praterstern – Hauptbahnhof is closed from 2026-09-07 until end of October 2027. Until then the "Wien Mitte" S-Bahn direction shows *keine Abfahrten*; tap for Floridsdorf.
+- **S-Bahn Stammstrecke closure:** Praterstern – Hauptbahnhof is closed from 2026-09-07 until end of October 2027. Until then the "Rennweg" S-Bahn direction shows *keine Abfahrten*; tap for Floridsdorf.
+- **Press and hold** a row: overlay with the next 7 departures (line, e.g. S3, and destination) in the direction currently shown.
 - Fonts: Montserrat Medium (OFL), embedded as TTF and rendered with LVGL TinyTTF, so ä/ö/ü/ß render at every size.
 
 ---

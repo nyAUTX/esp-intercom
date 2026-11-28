@@ -7,8 +7,11 @@
 #include <stdint.h>
 
 #define BOARD_DIRS       2   // [0] = default direction, [1] = opposite (shown after a tap)
-#define BOARD_MAX_DEPS   12  // departures kept per direction
+#define BOARD_MAX_DEPS   16  // departures kept per direction
 #define BOARD_SHOW_DEPS  3   // departures shown per row
+#define BOARD_DETAIL_DEPS 7  // departures shown in the long-press overview
+#define BOARD_LINE_LEN   8
+#define BOARD_DEST_LEN   40
 
 typedef enum {
     TRANSIT_SRC_WL,     // Wiener Linien OGD monitor
@@ -31,8 +34,10 @@ typedef struct {
 } board_row_cfg_t;
 
 typedef struct {
-    int64_t when;       // departure, UTC seconds (real-time if available, else planned)
+    int64_t when;                   // departure, UTC seconds (real-time if available, else planned)
     bool    realtime;
+    char    line[BOARD_LINE_LEN];   // e.g. "S3", "U1"
+    char    dest[BOARD_DEST_LEN];   // destination, UTF-8
 } board_dep_t;
 
 typedef struct {
@@ -52,8 +57,8 @@ extern const int             g_board_min_minutes;    // hide departures sooner t
 
 void board_dir_clear(board_dir_data_t *d);
 
-/** Insert a departure keeping the list sorted; drops the latest when full. */
-void board_dir_add(board_dir_data_t *d, int64_t when, bool realtime);
+/** Insert a departure keeping the list sorted; drops the latest when full. line/dest may be NULL. */
+void board_dir_add(board_dir_data_t *d, int64_t when, bool realtime, const char *line, const char *dest);
 
 /**
  * Next departures that are at least min_minutes away from now.
@@ -62,3 +67,13 @@ void board_dir_add(board_dir_data_t *d, int64_t when, bool realtime);
  */
 int board_next(const board_dir_data_t *d, int64_t now, int min_minutes,
                int out_minutes[], bool out_realtime[], int max_out);
+
+/**
+ * Same filter as board_next, but returns pointers to the departures themselves
+ * (for the detail overview). Returns the number written.
+ */
+int board_next_deps(const board_dir_data_t *d, int64_t now, int min_minutes,
+                    const board_dep_t *out[], int max_out);
+
+/** Normalise an ÖBB product name for display: "S 3" -> "S3", "REX 2" -> "REX2". */
+void board_short_line(const char *product, char *out, size_t out_size);

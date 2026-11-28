@@ -29,11 +29,13 @@ static const char *TAG = "transit";
                       "&additionalTime=0&outputMode=tickerDataOnly&productsFilter=1111111111111"
 
 static SemaphoreHandle_t s_lock;
-static board_row_data_t s_rows[MAX_ROWS];
+// Board data lives in PSRAM (allocated in transit_start): with line names and
+// destinations it is ~30 KB, too much for scarce internal RAM.
+static board_row_data_t *s_rows;
 static transit_status_t s_status;
 
-// Scratch data owned by the fetch task (static to keep it off the stack).
-static board_row_data_t s_tmp[MAX_ROWS];
+// Scratch data owned by the fetch task.
+static board_row_data_t *s_tmp;
 
 typedef struct {
     char  *data;
@@ -111,7 +113,7 @@ static bool http_get(const char *url, http_buf_t *body)
 // Wiener Linien
 // --------------------------------------------------------------------------
 
-static void wl_on_dep(void *ctx, int rbl, const char *line, int64_t when, bool realtime)
+static void wl_on_dep(void *ctx, int rbl, const char *line, const char *towards, int64_t when, bool realtime)
 {
     for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
         const board_row_cfg_t *cfg = &g_board_rows[r];
@@ -120,7 +122,7 @@ static void wl_on_dep(void *ctx, int rbl, const char *line, int64_t when, bool r
         }
         for (int d = 0; d < BOARD_DIRS; d++) {
             if (cfg->dir[d].wl_rbl == rbl) {
-                board_dir_add(&s_tmp[r].dir[d], when, realtime);
+                board_dir_add(&s_tmp[r].dir[d], when, realtime, line, towards);
             }
         }
     }
@@ -147,7 +149,7 @@ static bool fetch_wl(void)
     if (!http_get(url, &s_body)) {
         return false;
     }
-    memset(s_tmp, 0, sizeof(s_tmp));
+    memset(s_tmp, 0, sizeof(*s_tmp) * MAX_ROWS);
     const int deps = wl_parse_monitor(s_body.data, s_body.len, wl_on_dep, NULL);
     if (deps < 0) {
         ESP_LOGW(TAG, "WL: malformed response");
@@ -187,7 +189,9 @@ static void oebb_on_dep(void *ctx, const char *product, const char *dest, int64_
         }
         for (int d = 0; d < BOARD_DIRS; d++) {
             if (cfg->dir[d].oebb_via && strcmp(cfg->dir[d].oebb_via, c->via) == 0) {
-                board_dir_add(&s_tmp[r].dir[d], when, realtime);
+                char line[BOARD_LINE_LEN];
+                board_short_line(product, line, sizeof(line));
+                board_dir_add(&s_tmp[r].dir[d], when, realtime, line, dest);
             }
         }
     }
@@ -202,7 +206,7 @@ static bool fetch_oebb(void)
     bool any_ok = false;
     bool dir_ok[MAX_ROWS][BOARD_DIRS] = { 0 };
 
-    memset(s_tmp, 0, sizeof(s_tmp));
+    memset(s_tmp, 0, sizeof(*s_tmp) * MAX_ROWS);
     for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
         if (g_board_rows[r].src != TRANSIT_SRC_OEBB) {
             continue;
@@ -303,6 +307,11 @@ esp_err_t transit_start(void)
 {
     if (g_board_row_count > MAX_ROWS) {
         ESP_LOGW(TAG, "only the first %d board rows are used", MAX_ROWS);
+    }
+    s_rows = heap_caps_calloc(MAX_ROWS, sizeof(*s_rows), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_tmp = heap_caps_calloc(MAX_ROWS, sizeof(*s_tmp), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (s_rows == NULL || s_tmp == NULL) {
+        return ESP_ERR_NO_MEM;
     }
     s_lock = xSemaphoreCreateMutex();
     if (s_lock == NULL) {

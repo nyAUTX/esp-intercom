@@ -446,7 +446,8 @@ static void build(void)
     label(info, g_ui_font.body, COLOR_MUTED, "Info");
     lv_obj_t *src = label(info, g_ui_font.small, COLOR_TEXT,
                           "Abfahrtsdaten: Wiener Linien (Open Data, CC BY 4.0) und ÖBB.\n"
-                          "Zeile auf der Startseite antippen zeigt die Gegenrichtung.");
+                          "Zeile auf der Startseite antippen: Gegenrichtung.\n"
+                          "Zeile gedrückt halten: die nächsten 7 Abfahrten mit Linie und Ziel.");
     lv_obj_set_width(src, lv_pct(100));
     lv_label_set_long_mode(src, LV_LABEL_LONG_MODE_WRAP);
 

@@ -6,7 +6,8 @@
 #include <stdint.h>
 
 /** Called once per departure found in a Wiener Linien monitor response. */
-typedef void (*wl_dep_cb_t)(void *ctx, int rbl, const char *line, int64_t when, bool realtime);
+typedef void (*wl_dep_cb_t)(void *ctx, int rbl, const char *line, const char *towards,
+                            int64_t when, bool realtime);
 
 /**
  * Parse a Wiener Linien /ogd_realtime/monitor response.

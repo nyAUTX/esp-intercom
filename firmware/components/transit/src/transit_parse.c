@@ -43,6 +43,7 @@ int wl_parse_monitor(const char *json, size_t len, wl_dep_cb_t cb, void *ctx)
         const cJSON *line;
         cJSON_ArrayForEach(line, lines) {
             const cJSON *name = cJSON_GetObjectItemCaseSensitive(line, "name");
+            const cJSON *line_towards = cJSON_GetObjectItemCaseSensitive(line, "towards");
             const cJSON *deps = PATH(line, "departures", "departure");
             if (!cJSON_IsString(name) || !cJSON_IsArray(deps)) {
                 continue;
@@ -59,7 +60,12 @@ int wl_parse_monitor(const char *json, size_t len, wl_dep_cb_t cb, void *ctx)
                 } else if (!(cJSON_IsString(planned) && vt_parse_iso8601(planned->valuestring, &when))) {
                     continue;
                 }
-                cb(ctx, rbl->valueint, name->valuestring, when, realtime);
+                // Per-departure destination (short-turns differ), else the line's.
+                const cJSON *vt = PATH(dep, "vehicle", "towards");
+                const char *towards = cJSON_IsString(vt)             ? vt->valuestring
+                                      : cJSON_IsString(line_towards) ? line_towards->valuestring
+                                                                     : "";
+                cb(ctx, rbl->valueint, name->valuestring, towards, when, realtime);
                 count++;
             }
         }

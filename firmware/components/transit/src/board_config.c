@@ -3,10 +3,10 @@
 // Praterstern. IDs verified 2026-11-28:
 //   WL RBLs from wienerlinien-ogd-haltepunkte.csv + live monitor responses.
 //   ÖBB: 8100349 = "Wien Praterstern Bahnhof" (railway side), direction filter
-//   via dirInput: 8100449 = Wien Mitte-Landstraße Bahnhof, 1292101 = Wien Floridsdorf.
+//   via dirInput: 8101433 = Wien Rennweg Bahnhst, 1292101 = Wien Floridsdorf.
 //
 // Note: the S-Bahn Stammstrecke Praterstern - Hauptbahnhof is closed from
-// 2026-09-07 until end of October 2027, so the "Wien Mitte" S-Bahn direction
+// 2026-09-07 until end of October 2027, so the "Rennweg" S-Bahn direction
 // has no departures until then.
 
 const char *const g_board_oebb_station = "8100349";
@@ -41,7 +41,7 @@ const board_row_cfg_t g_board_rows[] = {
         .badge = "S", .badge_bg = 0x0072BC, .badge_fg = 0xFFFFFF,
         .src = TRANSIT_SRC_OEBB, .line_match = "S ",
         .dir = {
-            { .label = "Wien Mitte",  .oebb_via = "8100449" },
+            { .label = "Rennweg",     .oebb_via = "8101433" },
             { .label = "Floridsdorf", .oebb_via = "1292101" },
         },
     },

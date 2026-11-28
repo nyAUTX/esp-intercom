@@ -1,6 +1,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <assert.h>
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "lvgl.h"
 #include "bsp/esp-bsp.h"
@@ -25,7 +27,6 @@ typedef struct {
     lv_obj_t *min_box[BOARD_SHOW_DEPS];
     lv_obj_t *min_lbl[BOARD_SHOW_DEPS];
     lv_obj_t *rt_icon[BOARD_SHOW_DEPS];
-    lv_obj_t *unit;
     lv_obj_t *empty;
     int       dir;          // 0 = default direction, 1 = opposite
     int64_t   flipped_at;   // monotonic seconds when flipped
@@ -37,6 +38,20 @@ static size_t s_row_count;
 static lv_obj_t *s_time;
 static lv_obj_t *s_date;
 static lv_obj_t *s_status;
+static board_row_data_t *s_snapshot;  // PSRAM copy of the board data, refreshed every second
+
+// Long-press overview (next departures of one row/direction).
+#define OVERVIEW_CLOSE_S 30
+static lv_obj_t *s_ov;
+static size_t s_ov_row;
+static int s_ov_dir;
+static int64_t s_ov_opened;
+static lv_obj_t *s_ov_item[BOARD_DETAIL_DEPS];
+static lv_obj_t *s_ov_line[BOARD_DETAIL_DEPS];
+static lv_obj_t *s_ov_dest[BOARD_DETAIL_DEPS];
+static lv_obj_t *s_ov_min[BOARD_DETAIL_DEPS];
+static lv_obj_t *s_ov_rt[BOARD_DETAIL_DEPS];
+static lv_obj_t *s_ov_empty;
 
 static const char *const WEEKDAY[] = { "Sonntag", "Montag", "Dienstag", "Mittwoch",
                                        "Donnerstag", "Freitag", "Samstag" };
@@ -64,7 +79,7 @@ static void row_set_dir(size_t i, int dir)
     r->dir = dir;
     r->flipped_at = dir ? mono_s() : 0;
     lv_label_set_text(r->label, g_board_rows[i].dir[dir].label);
-    lv_obj_set_style_text_color(r->label, lv_color_hex(dir ? COLOR_FLIPPED : COLOR_TEXT), 0);
+    lv_obj_set_style_text_color(r->label, lv_color_hex(COLOR_TEXT), 0);
 }
 
 static void on_row_clicked(lv_event_t *e)
@@ -77,6 +92,177 @@ static void make_unclickable(lv_obj_t *o)
 {
     lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+}
+
+// --------------------------------------------------------------------------
+// Long-press overview: next BOARD_DETAIL_DEPS departures with line + destination
+// --------------------------------------------------------------------------
+
+static void overview_close(void)
+{
+    if (s_ov) {
+        lv_obj_delete_async(s_ov);  // may run inside the overlay's own click event
+        s_ov = NULL;
+    }
+}
+
+static void on_overview_clicked(lv_event_t *e)
+{
+    overview_close();
+}
+
+static void overview_update(int64_t now, bool have_time)
+{
+    if (s_ov == NULL) {
+        return;
+    }
+    if (mono_s() - s_ov_opened >= OVERVIEW_CLOSE_S) {
+        overview_close();
+        return;
+    }
+    const board_row_cfg_t *cfg = &g_board_rows[s_ov_row];
+    const board_dep_t *deps[BOARD_DETAIL_DEPS];
+    const int n = have_time ? board_next_deps(&s_snapshot[s_ov_row].dir[s_ov_dir], now, g_board_min_minutes,
+                                              deps, BOARD_DETAIL_DEPS)
+                            : 0;
+    for (int k = 0; k < BOARD_DETAIL_DEPS; k++) {
+        if (k >= n) {
+            lv_obj_add_flag(s_ov_item[k], LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        lv_obj_remove_flag(s_ov_item[k], LV_OBJ_FLAG_HIDDEN);
+        lv_label_set_text(s_ov_line[k], deps[k]->line[0] ? deps[k]->line : cfg->badge);
+        lv_label_set_text(s_ov_dest[k], deps[k]->dest);
+        lv_label_set_text_fmt(s_ov_min[k], "%d", (int)((deps[k]->when - now) / 60));
+        if (deps[k]->realtime) {
+            lv_obj_remove_flag(s_ov_rt[k], LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(s_ov_rt[k], LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    if (n == 0) {
+        lv_obj_remove_flag(s_ov_empty, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(s_ov_empty, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static lv_obj_t *plain_container(lv_obj_t *parent)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    make_unclickable(o);
+    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(o, 0, 0);
+    lv_obj_set_style_pad_all(o, 0, 0);
+    return o;
+}
+
+static void overview_open(size_t i)
+{
+    overview_close();
+    const board_row_cfg_t *cfg = &g_board_rows[i];
+    s_ov_row = i;
+    s_ov_dir = s_rows[i].dir;
+    s_ov_opened = mono_s();
+
+    // Dimmed full-screen overlay on the top layer; a tap anywhere closes it.
+    s_ov = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_ov, lv_pct(100), lv_pct(100));
+    lv_obj_remove_flag(s_ov, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(s_ov, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(s_ov, LV_OPA_70, 0);
+    lv_obj_set_style_border_width(s_ov, 0, 0);
+    lv_obj_set_style_radius(s_ov, 0, 0);
+    lv_obj_set_style_pad_all(s_ov, 0, 0);
+    lv_obj_add_event_cb(s_ov, on_overview_clicked, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *panel = lv_obj_create(s_ov);
+    make_unclickable(panel);  // taps fall through to the overlay -> close
+    lv_obj_set_size(panel, 720 - 48, LV_SIZE_CONTENT);
+    lv_obj_align(panel, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(COLOR_ROW), 0);
+    lv_obj_set_style_border_width(panel, 0, 0);
+    lv_obj_set_style_radius(panel, 18, 0);
+    lv_obj_set_style_pad_all(panel, 24, 0);
+    lv_obj_set_style_pad_row(panel, 14, 0);
+    lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
+
+    // Header: line badge + direction.
+    lv_obj_t *head = plain_container(panel);
+    lv_obj_set_size(head, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(head, 20, 0);
+    lv_obj_t *badge = lv_obj_create(head);
+    make_unclickable(badge);
+    lv_obj_set_size(badge, 96, 80);
+    lv_obj_set_style_radius(badge, 16, 0);
+    lv_obj_set_style_border_width(badge, 0, 0);
+    lv_obj_set_style_bg_color(badge, lv_color_hex(cfg->badge_bg), 0);
+    lv_obj_t *bl = lv_label_create(badge);
+    lv_obj_set_style_text_font(bl, g_ui_font.badge, 0);
+    lv_obj_set_style_text_color(bl, lv_color_hex(cfg->badge_fg), 0);
+    lv_label_set_text(bl, cfg->badge);
+    lv_obj_center(bl);
+    lv_obj_t *title = lv_label_create(head);
+    lv_obj_set_flex_grow(title, 1);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_font(title, g_ui_font.title, 0);
+    lv_label_set_text_fmt(title, "Richtung %s", cfg->dir[s_ov_dir].label);
+
+    // Departure lines: [S3]  Hollabrunn ........ (rt) 12
+    for (int k = 0; k < BOARD_DETAIL_DEPS; k++) {
+        lv_obj_t *item = plain_container(panel);
+        lv_obj_set_size(item, lv_pct(100), 72);
+        lv_obj_set_flex_flow(item, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(item, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(item, 16, 0);
+        s_ov_item[k] = item;
+
+        lv_obj_t *lb = lv_obj_create(item);
+        make_unclickable(lb);
+        lv_obj_set_size(lb, 96, 56);
+        lv_obj_set_style_radius(lb, 12, 0);
+        lv_obj_set_style_border_width(lb, 0, 0);
+        lv_obj_set_style_pad_all(lb, 0, 0);
+        lv_obj_set_style_bg_color(lb, lv_color_hex(cfg->badge_bg), 0);
+        s_ov_line[k] = lv_label_create(lb);
+        lv_obj_set_style_text_font(s_ov_line[k], g_ui_font.body, 0);
+        lv_obj_set_style_text_color(s_ov_line[k], lv_color_hex(cfg->badge_fg), 0);
+        lv_obj_center(s_ov_line[k]);
+
+        s_ov_dest[k] = lv_label_create(item);
+        lv_obj_set_flex_grow(s_ov_dest[k], 1);
+        lv_label_set_long_mode(s_ov_dest[k], LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_style_text_font(s_ov_dest[k], g_ui_font.body, 0);
+
+        s_ov_rt[k] = lv_label_create(item);
+        lv_obj_set_style_text_font(s_ov_rt[k], &lv_font_montserrat_16, 0);
+        lv_obj_set_style_text_color(s_ov_rt[k], lv_color_hex(COLOR_REALTIME), 0);
+        lv_label_set_text(s_ov_rt[k], LV_SYMBOL_WIFI);
+
+        s_ov_min[k] = lv_label_create(item);
+        lv_obj_set_width(s_ov_min[k], 72);
+        lv_obj_set_style_text_align(s_ov_min[k], LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_style_text_font(s_ov_min[k], g_ui_font.label, 0);
+    }
+
+    s_ov_empty = lv_label_create(panel);
+    lv_obj_set_style_text_font(s_ov_empty, g_ui_font.body, 0);
+    lv_obj_set_style_text_color(s_ov_empty, lv_color_hex(COLOR_MUTED), 0);
+    lv_label_set_text(s_ov_empty, "Keine Abfahrten in dieser Richtung");
+
+    lv_obj_t *hint = lv_label_create(panel);
+    lv_obj_set_style_text_font(hint, g_ui_font.small, 0);
+    lv_obj_set_style_text_color(hint, lv_color_hex(COLOR_MUTED), 0);
+    lv_label_set_text(hint, "Antippen zum Schließen");
+
+    overview_update((int64_t)time(NULL), net_time_synced());
+}
+
+static void on_row_long_pressed(lv_event_t *e)
+{
+    overview_open((size_t)(uintptr_t)lv_event_get_user_data(e));
 }
 
 static void build_row(lv_obj_t *parent, size_t i)
@@ -96,7 +282,10 @@ static void build_row(lv_obj_t *parent, size_t i)
     lv_obj_set_style_pad_column(r->row, 12, 0);
     lv_obj_set_flex_flow(r->row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r->row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_event_cb(r->row, on_row_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
+    // Tap = opposite direction; hold = overview of the next departures.
+    // SHORT_CLICKED (not CLICKED) so releasing after a long press doesn't also flip.
+    lv_obj_add_event_cb(r->row, on_row_clicked, LV_EVENT_SHORT_CLICKED, (void *)(uintptr_t)i);
+    lv_obj_add_event_cb(r->row, on_row_long_pressed, LV_EVENT_LONG_PRESSED, (void *)(uintptr_t)i);
 
     // Line badge in the line colour.
     lv_obj_t *badge = lv_obj_create(r->row);
@@ -144,11 +333,6 @@ static void build_row(lv_obj_t *parent, size_t i)
     lv_obj_set_style_text_color(r->empty, lv_color_hex(COLOR_MUTED), 0);
     lv_label_set_text(r->empty, "keine Abfahrten");
 
-    r->unit = lv_label_create(r->row);
-    lv_obj_set_style_text_font(r->unit, g_ui_font.small, 0);
-    lv_obj_set_style_text_color(r->unit, lv_color_hex(COLOR_MUTED), 0);
-    lv_label_set_text(r->unit, "min");
-
     row_set_dir(i, 0);
 }
 
@@ -182,10 +366,8 @@ static void update_row(size_t i, const board_row_data_t *data, int64_t now, bool
     }
     if (n > 0) {
         lv_obj_add_flag(r->empty, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(r->unit, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_remove_flag(r->empty, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(r->unit, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -213,16 +395,21 @@ static void update_status(const transit_status_t *st, int64_t now, bool have_tim
         } else if (st->wl_updated == 0 && st->oebb_updated == 0) {
             snprintf(buf, sizeof(buf), "Lade Abfahrten …");
         } else {
-            const int wl_age = st->wl_updated ? (int)(now - st->wl_updated) : -1;
-            const int ob_age = st->oebb_updated ? (int)(now - st->oebb_updated) : -1;
-            snprintf(buf, sizeof(buf), "Wiener Linien %s%s · ÖBB %s%s",
-                     wl_age < 0 ? "–" : (wl_age < 90 ? "aktuell" : "veraltet"), st->wl_error ? " (Fehler)" : "",
-                     ob_age < 0 ? "–" : (ob_age < 180 ? "aktuell" : "veraltet"), st->oebb_error ? " (Fehler)" : "");
+            // Only say something when data is missing or old; normally the line stays hidden.
+            const bool wl_bad = st->wl_updated == 0 || now - st->wl_updated > 120;
+            const bool ob_bad = st->oebb_updated == 0 || now - st->oebb_updated > 240;
+            if (!wl_bad && !ob_bad) {
+                lv_obj_add_flag(s_status, LV_OBJ_FLAG_HIDDEN);
+                return;
+            }
+            snprintf(buf, sizeof(buf), "Keine aktuellen Daten von %s",
+                     wl_bad && ob_bad ? "Wiener Linien und ÖBB" : (wl_bad ? "Wiener Linien" : "ÖBB"));
         }
         break;
     }
     }
     lv_label_set_text(s_status, buf);
+    lv_obj_remove_flag(s_status, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void refresh_cb(lv_timer_t *t)
@@ -243,16 +430,16 @@ static void refresh_cb(lv_timer_t *t)
         lv_label_set_text(s_date, "");
     }
 
-    static board_row_data_t rows[MAX_ROWS];
     transit_status_t st;
-    transit_snapshot(rows, MAX_ROWS, &st);
+    transit_snapshot(s_snapshot, MAX_ROWS, &st);
 
     for (size_t i = 0; i < s_row_count; i++) {
         const bool wl = g_board_rows[i].src == TRANSIT_SRC_WL;
         const int64_t updated = wl ? st.wl_updated : st.oebb_updated;
         const bool stale = updated == 0 || now - updated > STALE_AFTER_S;
-        update_row(i, &rows[i], now, have_time && updated != 0, stale);
+        update_row(i, &s_snapshot[i], now, have_time && updated != 0, stale);
     }
+    overview_update(now, have_time);
     update_status(&st, now, have_time);
 }
 
@@ -275,6 +462,9 @@ void ui_init(void)
     g_ui_font.small = ttf(24);
     g_ui_font.title = ttf(40);
     g_ui_font.body = ttf(30);
+
+    s_snapshot = heap_caps_calloc(MAX_ROWS, sizeof(*s_snapshot), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    assert(s_snapshot != NULL);
 
     lv_obj_t *scr = lv_screen_active();
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
