@@ -3,6 +3,8 @@
 #include <string.h>
 #include <math.h>
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -17,6 +19,7 @@ static const char *TAG = "ha_mqtt";
 #define JSON_MAX         1024
 
 static esp_mqtt_client_handle_t s_client;
+static SemaphoreHandle_t s_client_mutex;  // guards s_client while it is replaced (reconfigure)
 static const ha_callbacks_t *s_cb;
 static bool s_has_sensor;
 static volatile ha_state_t s_state = HA_STATE_DISABLED;
@@ -53,10 +56,15 @@ static bool connected(void)
 
 static void publish(const char *topic, const char *payload, bool retain)
 {
+    if (s_client_mutex == NULL) {
+        return;
+    }
+    xSemaphoreTake(s_client_mutex, portMAX_DELAY);
     if (s_client) {
         // enqueue: non-blocking, safe from the LVGL task; sent by the MQTT task.
         esp_mqtt_client_enqueue(s_client, topic, payload, 0, 1, retain, true);
     }
+    xSemaphoreGive(s_client_mutex);
 }
 
 static void publish_sub(const char *sub, const char *payload, bool retain)
@@ -281,42 +289,20 @@ static void on_mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *da
 static void load_setting(nvs_handle_t h, const char *key, char *out, size_t size, const char *fallback)
 {
     size_t len = size;
-    if (h == 0 || nvs_get_str(h, key, out, &len) != ESP_OK || out[0] == '\0') {
-        strlcpy(out, fallback, size);
+    if (h == 0 || nvs_get_str(h, key, out, &len) != ESP_OK) {
+        strlcpy(out, fallback, size);  // never set in Settings: use menuconfig
+    } else if (strcmp(out, " ") == 0) {
+        out[0] = '\0';                 // explicitly disabled in Settings
     }
 }
 
-esp_err_t ha_mqtt_start(const ha_callbacks_t *cb, bool has_light_sensor)
+static esp_err_t client_start(void)
 {
-    s_cb = cb;
-    s_has_sensor = has_light_sensor;
-
-    // Broker: NVS (namespace "mqtt") overrides menuconfig.
-    nvs_handle_t h = 0;
-    if (nvs_open("mqtt", NVS_READONLY, &h) != ESP_OK) {
-        h = 0;
-    }
-    load_setting(h, "uri", s_uri, sizeof(s_uri), CONFIG_HA_MQTT_URI);
-    load_setting(h, "user", s_user, sizeof(s_user), CONFIG_HA_MQTT_USER);
-    load_setting(h, "pass", s_pass, sizeof(s_pass), CONFIG_HA_MQTT_PASSWORD);
-    if (h) {
-        nvs_close(h);
-    }
     if (s_uri[0] == '\0') {
-        ESP_LOGI(TAG, "no broker configured (menuconfig: Home Assistant (MQTT)) - disabled");
+        ESP_LOGI(TAG, "no broker configured (Settings or menuconfig) - disabled");
         s_state = HA_STATE_DISABLED;
         return ESP_OK;
     }
-
-    uint8_t mac[6] = { 0 };
-    esp_efuse_mac_get_default(mac);
-    snprintf(s_id, sizeof(s_id), "intercom_%02x%02x%02x", mac[3], mac[4], mac[5]);
-    snprintf(s_base, sizeof(s_base), "esp-intercom/%s", s_id);
-    snprintf(s_dev, sizeof(s_dev),
-             "\"dev\":{\"ids\":[\"%s\"],\"name\":\"Intercom\",\"mf\":\"esp-intercom\","
-             "\"mdl\":\"Waveshare ESP32-P4-WIFI6-Touch-LCD-5\",\"sw\":\"%s\"}",
-             s_id, esp_app_get_description()->version);
-
     static char will_topic[64];
     snprintf(will_topic, sizeof(will_topic), "%s/status", s_base);
     const esp_mqtt_client_config_t cfg = {
@@ -329,14 +315,121 @@ esp_err_t ha_mqtt_start(const ha_callbacks_t *cb, bool has_light_sensor)
         .buffer.size = 1536,
         .buffer.out_size = 1536,
     };
-    s_client = esp_mqtt_client_init(&cfg);
-    if (s_client == NULL) {
+    esp_mqtt_client_handle_t client = esp_mqtt_client_init(&cfg);
+    if (client == NULL) {
+        ESP_LOGE(TAG, "invalid broker settings: %s", s_uri);
+        s_state = HA_STATE_DISABLED;
         return ESP_FAIL;
     }
-    esp_mqtt_client_register_event(s_client, ESP_EVENT_ANY_ID, on_mqtt_event, NULL);
+    esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, on_mqtt_event, NULL);
+    xSemaphoreTake(s_client_mutex, portMAX_DELAY);
+    s_client = client;
+    xSemaphoreGive(s_client_mutex);
     s_state = HA_STATE_CONNECTING;
     ESP_LOGI(TAG, "connecting to %s as %s", s_uri, s_id);
-    return esp_mqtt_client_start(s_client);
+    return esp_mqtt_client_start(client);
+}
+
+static void client_stop(void)
+{
+    // Detach first (publishers see NULL), then stop outside the mutex: stopping waits for
+    // the MQTT task, which may itself be publishing from its event handler.
+    xSemaphoreTake(s_client_mutex, portMAX_DELAY);
+    esp_mqtt_client_handle_t old = s_client;
+    s_client = NULL;
+    xSemaphoreGive(s_client_mutex);
+    if (old) {
+        esp_mqtt_client_stop(old);
+        esp_mqtt_client_destroy(old);
+    }
+    s_state = HA_STATE_DISABLED;  // after stopping: its disconnect event would overwrite this
+}
+
+esp_err_t ha_mqtt_start(const ha_callbacks_t *cb, bool has_light_sensor)
+{
+    s_cb = cb;
+    s_has_sensor = has_light_sensor;
+    s_client_mutex = xSemaphoreCreateMutex();
+    if (s_client_mutex == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    // Broker: NVS (namespace "mqtt", set in Settings) overrides menuconfig.
+    nvs_handle_t h = 0;
+    if (nvs_open("mqtt", NVS_READONLY, &h) != ESP_OK) {
+        h = 0;
+    }
+    load_setting(h, "uri", s_uri, sizeof(s_uri), CONFIG_HA_MQTT_URI);
+    load_setting(h, "user", s_user, sizeof(s_user), CONFIG_HA_MQTT_USER);
+    load_setting(h, "pass", s_pass, sizeof(s_pass), CONFIG_HA_MQTT_PASSWORD);
+    if (h) {
+        nvs_close(h);
+    }
+
+    uint8_t mac[6] = { 0 };
+    esp_efuse_mac_get_default(mac);
+    snprintf(s_id, sizeof(s_id), "intercom_%02x%02x%02x", mac[3], mac[4], mac[5]);
+    snprintf(s_base, sizeof(s_base), "esp-intercom/%s", s_id);
+    snprintf(s_dev, sizeof(s_dev),
+             "\"dev\":{\"ids\":[\"%s\"],\"name\":\"Intercom\",\"mf\":\"esp-intercom\","
+             "\"mdl\":\"Waveshare ESP32-P4-WIFI6-Touch-LCD-5\",\"sw\":\"%s\"}",
+             s_id, esp_app_get_description()->version);
+
+    return client_start();
+}
+
+static void restart_task(void *arg)
+{
+    client_stop();
+    client_start();
+    vTaskDelete(NULL);
+}
+
+esp_err_t ha_mqtt_configure(const char *uri, const char *user, const char *password)
+{
+    if (s_client_mutex == NULL || uri == NULL || user == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (strlen(uri) >= sizeof(s_uri) || strlen(user) >= sizeof(s_user) ||
+        (password && strlen(password) >= sizeof(s_pass))) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    nvs_handle_t h;
+    esp_err_t err = nvs_open("mqtt", NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    // An empty stored URI must still win over menuconfig, so "disabled" sticks.
+    err = nvs_set_str(h, "uri", uri[0] ? uri : " ");
+    if (err == ESP_OK) {
+        err = nvs_set_str(h, "user", user);
+    }
+    if (err == ESP_OK && password) {
+        err = nvs_set_str(h, "pass", password);
+    }
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
+    nvs_close(h);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    strlcpy(s_uri, uri, sizeof(s_uri));
+    strlcpy(s_user, user, sizeof(s_user));
+    if (password) {
+        strlcpy(s_pass, password, sizeof(s_pass));
+    }
+    ESP_LOGI(TAG, "broker settings changed: %s", s_uri[0] ? s_uri : "(disabled)");
+    s_state = s_uri[0] ? HA_STATE_CONNECTING : HA_STATE_DISABLED;
+    // Restart in the background: stopping a connecting client can take seconds.
+    return xTaskCreate(restart_task, "mqtt_restart", 4096, NULL, 4, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
+const char *ha_mqtt_user(void)
+{
+    return s_user;
 }
 
 ha_state_t ha_mqtt_state(void)

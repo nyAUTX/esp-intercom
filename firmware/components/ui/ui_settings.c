@@ -29,6 +29,9 @@ static net_scan_state_t s_shown_scan_state = NET_SCAN_IDLE;
 static lv_obj_t *s_dialog;
 static lv_obj_t *s_ta_ssid;
 static lv_obj_t *s_ta_pass;
+static lv_obj_t *s_ta_user;   // MQTT dialog only
+typedef enum { DLG_WIFI, DLG_MQTT } dlg_mode_t;
+static dlg_mode_t s_dlg_mode;
 static lv_obj_t *s_dialog_err;
 static lv_obj_t *s_kb;
 
@@ -98,11 +101,11 @@ static void dialog_close(void)
         // Async: this can run inside an event of a widget that lives in the dialog.
         lv_obj_delete_async(s_dialog);  // also deletes the keyboard and text areas
         s_dialog = NULL;
-        s_kb = s_ta_ssid = s_ta_pass = s_dialog_err = NULL;
+        s_kb = s_ta_ssid = s_ta_pass = s_ta_user = s_dialog_err = NULL;
     }
 }
 
-static void dialog_connect(void)
+static void wifi_save(void)
 {
     const char *ssid = lv_textarea_get_text(s_ta_ssid);
     const char *pass = lv_textarea_get_text(s_ta_pass);
@@ -122,6 +125,40 @@ static void dialog_connect(void)
         return;
     }
     dialog_close();
+}
+
+static void mqtt_save(void)
+{
+    // s_ta_ssid holds the broker in the MQTT dialog.
+    const char *in = lv_textarea_get_text(s_ta_ssid);
+    while (*in == ' ') {
+        in++;
+    }
+    char uri[96];
+    if (in[0] == '\0') {
+        uri[0] = '\0';  // empty: MQTT off
+    } else if (strstr(in, "://")) {
+        strlcpy(uri, in, sizeof(uri));
+    } else {
+        snprintf(uri, sizeof(uri), "mqtt://%s", in);  // "192.168.1.10" -> "mqtt://192.168.1.10"
+    }
+    const char *pass = lv_textarea_get_text(s_ta_pass);
+    const esp_err_t err = ha_mqtt_configure(uri, lv_textarea_get_text(s_ta_user),
+                                            pass[0] ? pass : NULL);  // empty = keep stored password
+    if (err != ESP_OK) {
+        lv_label_set_text_fmt(s_dialog_err, "Speichern fehlgeschlagen (%s).", esp_err_to_name(err));
+        return;
+    }
+    dialog_close();
+}
+
+static void dialog_connect(void)
+{
+    if (s_dlg_mode == DLG_MQTT) {
+        mqtt_save();
+    } else {
+        wifi_save();
+    }
 }
 
 static void on_connect_clicked(lv_event_t *e)
@@ -173,13 +210,14 @@ static lv_obj_t *textarea(lv_obj_t *parent, const char *text, uint32_t max_len)
     return ta;
 }
 
-static void dialog_open(const char *ssid, bool secure)
+// Shared dialog frame: dimmed full-screen overlay on the top layer (it floats above the
+// settings screen, whose flex column layout would otherwise squeeze it in as a child, and it
+// blocks touches to the list behind it) with a panel. Returns the panel for the fields.
+static lv_obj_t *dialog_begin(dlg_mode_t mode, const char *title)
 {
     dialog_close();
+    s_dlg_mode = mode;
 
-    // Full-screen dimmed overlay on the top layer: it floats above the settings
-    // screen (whose flex column layout would otherwise squeeze it in as a child)
-    // and blocks touches to the list behind it.
     s_dialog = lv_obj_create(lv_layer_top());
     lv_obj_set_size(s_dialog, lv_pct(100), lv_pct(100));
     lv_obj_remove_flag(s_dialog, LV_OBJ_FLAG_SCROLLABLE);
@@ -193,11 +231,14 @@ static void dialog_open(const char *ssid, bool secure)
     lv_obj_t *panel = card(s_dialog);
     lv_obj_set_width(panel, 720 - 48);
     lv_obj_align(panel, LV_ALIGN_TOP_MID, 0, 40);
+    label(panel, g_ui_font.title, COLOR_TEXT, title);
+    return panel;
+}
 
-    label(panel, g_ui_font.title, COLOR_TEXT, "Mit WLAN verbinden");
-    label(panel, g_ui_font.small, COLOR_MUTED, "Netzwerkname (SSID)");
-    s_ta_ssid = textarea(panel, ssid, 32);
-    label(panel, g_ui_font.small, COLOR_MUTED, secure ? "Passwort" : "Passwort (offenes Netz: leer lassen)");
+// Password field with "show password" checkbox.
+static void dialog_password_field(lv_obj_t *panel, const char *caption)
+{
+    label(panel, g_ui_font.small, COLOR_MUTED, caption);
     s_ta_pass = textarea(panel, "", 63);
     lv_textarea_set_password_mode(s_ta_pass, true);
 
@@ -206,7 +247,11 @@ static void dialog_open(const char *ssid, bool secure)
     lv_obj_set_style_text_font(show, g_ui_font.small, 0);
     lv_obj_set_style_text_color(show, lv_color_hex(COLOR_TEXT), 0);
     lv_obj_add_event_cb(show, on_show_pass_changed, LV_EVENT_VALUE_CHANGED, NULL);
+}
 
+// Error line, Cancel/OK buttons and the on-screen keyboard (focused on first_field).
+static void dialog_finish(lv_obj_t *panel, const char *ok_text, lv_obj_t *first_field)
+{
     s_dialog_err = label(panel, g_ui_font.small, COLOR_ERROR, "");
 
     lv_obj_t *row = lv_obj_create(panel);
@@ -219,7 +264,7 @@ static void dialog_open(const char *ssid, bool secure)
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(row, 16, 0);
     button(row, "Abbrechen", COLOR_ROW_PRESS, on_cancel_clicked);
-    button(row, "Verbinden", COLOR_ACCENT, on_connect_clicked);
+    button(row, ok_text, COLOR_ACCENT, on_connect_clicked);
 
     // On-screen keyboard (built-in font: it has the key symbols).
     s_kb = lv_keyboard_create(s_dialog);
@@ -228,9 +273,33 @@ static void dialog_open(const char *ssid, bool secure)
     lv_obj_set_style_text_font(s_kb, &lv_font_montserrat_24, 0);
     lv_obj_add_event_cb(s_kb, on_kb_event, LV_EVENT_ALL, NULL);
 
-    lv_obj_t *target = ssid[0] ? s_ta_pass : s_ta_ssid;
-    lv_keyboard_set_textarea(s_kb, target);
-    lv_obj_add_state(target, LV_STATE_FOCUSED);
+    lv_keyboard_set_textarea(s_kb, first_field);
+    lv_obj_add_state(first_field, LV_STATE_FOCUSED);
+}
+
+static void dialog_open(const char *ssid, bool secure)
+{
+    lv_obj_t *panel = dialog_begin(DLG_WIFI, "Mit WLAN verbinden");
+    label(panel, g_ui_font.small, COLOR_MUTED, "Netzwerkname (SSID)");
+    s_ta_ssid = textarea(panel, ssid, 32);
+    dialog_password_field(panel, secure ? "Passwort" : "Passwort (offenes Netz: leer lassen)");
+    dialog_finish(panel, "Verbinden", ssid[0] ? s_ta_pass : s_ta_ssid);
+}
+
+static void mqtt_dialog_open(void)
+{
+    lv_obj_t *panel = dialog_begin(DLG_MQTT, "Home Assistant (MQTT)");
+    label(panel, g_ui_font.small, COLOR_MUTED, "Broker, z. B. 192.168.1.10 (leer = aus)");
+    s_ta_ssid = textarea(panel, ha_mqtt_broker(), 90);
+    label(panel, g_ui_font.small, COLOR_MUTED, "Benutzer");
+    s_ta_user = textarea(panel, ha_mqtt_user(), 47);
+    dialog_password_field(panel, "Passwort (leer lassen = unverändert)");
+    dialog_finish(panel, "Speichern", s_ta_ssid);
+}
+
+static void on_mqtt_setup_clicked(lv_event_t *e)
+{
+    mqtt_dialog_open();
 }
 
 // --------------------------------------------------------------------------
@@ -356,7 +425,7 @@ static void refresh_status(void)
     if (s_ha_status) {
         switch (ha_mqtt_state()) {
         case HA_STATE_DISABLED:
-            lv_label_set_text(s_ha_status, "Nicht eingerichtet (menuconfig: Home Assistant (MQTT)).");
+            lv_label_set_text(s_ha_status, "Nicht eingerichtet.");
             lv_obj_set_style_text_color(s_ha_status, lv_color_hex(COLOR_MUTED), 0);
             break;
         case HA_STATE_CONNECTING:
@@ -658,6 +727,7 @@ static void build(void)
     s_ha_status = label(ha, g_ui_font.small, COLOR_TEXT, "");
     lv_obj_set_width(s_ha_status, lv_pct(100));
     lv_label_set_long_mode(s_ha_status, LV_LABEL_LONG_MODE_WRAP);
+    button(ha, "Einrichten", COLOR_ACCENT, on_mqtt_setup_clicked);
 
     s_timer = lv_timer_create(timer_cb, 500, NULL);
     lv_timer_pause(s_timer);

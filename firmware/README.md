@@ -92,7 +92,7 @@ The sensor is detected at start-up (log: `ambient: VEML7700 found`). It is read 
 
 ## Home Assistant (MQTT)
 
-Set the broker in `idf.py menuconfig` → **Home Assistant (MQTT)** (URI e.g. `mqtt://192.168.1.10:1883`, user, password; stored only in the git-ignored `sdkconfig`). The device then appears automatically through MQTT discovery as **Intercom**:
+Set the broker on the device: hold the clock → Settings → **Home Assistant → Einrichten** (broker e.g. `192.168.1.10`, which becomes `mqtt://192.168.1.10`; user; password, where an empty field keeps the stored one; an empty broker turns MQTT off). Stored in NVS. Alternatively in `idf.py menuconfig` → **Home Assistant (MQTT)** (used until something is saved on the device). The device then appears automatically through MQTT discovery as **Intercom**:
 
 | Entity | Type | Notes |
 |---|---|---|

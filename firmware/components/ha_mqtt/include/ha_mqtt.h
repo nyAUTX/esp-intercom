@@ -38,6 +38,15 @@ ha_state_t ha_mqtt_state(void);
 /** Broker URI in use ("" if none). */
 const char *ha_mqtt_broker(void);
 
+/** MQTT user in use ("" if none). */
+const char *ha_mqtt_user(void);
+
+/**
+ * Change the broker settings at runtime: saved in NVS (overrides menuconfig) and the client
+ * is restarted in the background. uri "" disables MQTT. password NULL keeps the stored one.
+ */
+esp_err_t ha_mqtt_configure(const char *uri, const char *user, const char *password);
+
 // State reports (cached and re-sent after every (re)connect / Home Assistant restart).
 void ha_mqtt_report_bell(bool on);
 void ha_mqtt_report_brightness(int pct);
