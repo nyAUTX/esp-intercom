@@ -369,15 +369,17 @@ static void timer_cb(lv_timer_t *t)
 }
 
 // --------------------------------------------------------------------------
-// Brightness test: sweep the backlight 0 -> 100 -> 0 % for a while, then back to 100 %
+// Brightness test: sweep the backlight 0 -> 100 % in 30 s and back in 30 s, repeating until
+// stopped by hand (button again, or leaving the settings). Shows the current level.
 // --------------------------------------------------------------------------
 
-#define BL_TEST_MS    20000  // always ends by itself (the screen is black at 0 %)
-#define BL_PERIOD_MS  2000   // one full 0 -> 100 -> 0 cycle
+#define BL_PERIOD_MS  60000  // one full 0 -> 100 -> 0 cycle
 
 static lv_obj_t *s_bl_btn;
+static lv_obj_t *s_bl_value;
 static lv_timer_t *s_bl_timer;
 static int64_t s_bl_start_ms;
+static int s_bl_last = -1;
 
 static void brightness_test_stop(void)
 {
@@ -386,31 +388,34 @@ static void brightness_test_stop(void)
         s_bl_timer = NULL;
     }
     bsp_display_brightness_set(100);
+    s_bl_last = -1;
     lv_label_set_text(lv_obj_get_child(s_bl_btn, 0), "Helligkeit testen");
+    lv_label_set_text(s_bl_value, "");
 }
 
 static void brightness_test_cb(lv_timer_t *t)
 {
     const int64_t ms = esp_timer_get_time() / 1000 - s_bl_start_ms;
-    if (ms >= BL_TEST_MS) {
-        brightness_test_stop();
-        return;
-    }
     const int phase = (int)(ms % BL_PERIOD_MS);
     const int half = BL_PERIOD_MS / 2;
     const int pct = phase < half ? phase * 100 / half : (BL_PERIOD_MS - phase) * 100 / half;
-    bsp_display_brightness_set(pct);
+    if (pct != s_bl_last) {
+        s_bl_last = pct;
+        bsp_display_brightness_set(pct);
+        lv_label_set_text_fmt(s_bl_value, "%d %%", pct);
+    }
 }
 
 static void on_brightness_test_clicked(lv_event_t *e)
 {
     if (s_bl_timer) {
-        brightness_test_stop();  // tap again to stop early
+        brightness_test_stop();
         return;
     }
     s_bl_start_ms = esp_timer_get_time() / 1000;
-    s_bl_timer = lv_timer_create(brightness_test_cb, 30, NULL);
+    s_bl_timer = lv_timer_create(brightness_test_cb, 100, NULL);
     lv_label_set_text(lv_obj_get_child(s_bl_btn, 0), "Test stoppen");
+    brightness_test_cb(s_bl_timer);
 }
 
 // --------------------------------------------------------------------------
@@ -503,7 +508,17 @@ static void build(void)
     lv_obj_set_width(src, lv_pct(100));
     lv_label_set_long_mode(src, LV_LABEL_LONG_MODE_WRAP);
 
-    s_bl_btn = button(info, "Helligkeit testen", COLOR_ACCENT, on_brightness_test_clicked);
+    lv_obj_t *bl_row = lv_obj_create(info);
+    lv_obj_set_size(bl_row, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_remove_flag(bl_row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_opa(bl_row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(bl_row, 0, 0);
+    lv_obj_set_style_pad_all(bl_row, 0, 0);
+    lv_obj_set_style_pad_column(bl_row, 24, 0);
+    lv_obj_set_flex_flow(bl_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(bl_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    s_bl_btn = button(bl_row, "Helligkeit testen", COLOR_ACCENT, on_brightness_test_clicked);
+    s_bl_value = label(bl_row, g_ui_font.title, COLOR_TEXT, "");  // current level during the test
 
     s_timer = lv_timer_create(timer_cb, 500, NULL);
     lv_timer_pause(s_timer);
