@@ -13,11 +13,24 @@
 #include "net.h"
 #include "transit.h"
 #include "transit_parse.h"
+#include "cJSON.h"
 
 static const char *TAG = "transit";
 
+// cJSON creates thousands of ~64-byte nodes per response. Small allocations normally go to
+// internal RAM, so every parse briefly used ~100 KB of it and fragmented it (TLS and the
+// Wi-Fi link need that RAM). Put all cJSON allocations into PSRAM instead.
+static void *cjson_psram_malloc(size_t size)
+{
+    void *p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? p : malloc(size);
+}
+
 #define MAX_ROWS            8
-#define WL_PERIOD_S         30   // Wiener Linien asks for moderate polling
+// Wiener Linien: ONE request for all rows and both directions (6 stopIds), every 15 s
+// (their fair-use minimum). ÖBB: one request per direction filter (2), every 60 s - the
+// stboard endpoint can only filter one direction per call and is unofficial.
+#define WL_PERIOD_S         15
 #define OEBB_PERIOD_S       60
 #define RETRY_PERIOD_S      15
 #define HTTP_MAX_BODY       (256 * 1024)
@@ -306,6 +319,9 @@ static void transit_task(void *arg)
 
 esp_err_t transit_start(void)
 {
+    cJSON_Hooks hooks = { .malloc_fn = cjson_psram_malloc, .free_fn = free };  // free() handles PSRAM too
+    cJSON_InitHooks(&hooks);
+
     if (g_board_row_count > MAX_ROWS) {
         ESP_LOGW(TAG, "only the first %d board rows are used", MAX_ROWS);
     }

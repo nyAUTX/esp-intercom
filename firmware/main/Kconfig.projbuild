@@ -19,4 +19,11 @@ menu "esp-intercom"
         string "NTP server"
         default "pool.ntp.org"
 
+    config INTERCOM_HEAP_MONITOR
+        bool "Log heap usage (internal / DMA / PSRAM)"
+        default y
+        help
+            Logs free memory at start-up milestones, every 2 s for the first
+            90 s and then every minute.
+
 endmenu

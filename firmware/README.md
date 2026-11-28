@@ -67,6 +67,19 @@ Configured in `components/transit/src/board_config.c`:
 - Holding a row opens an overview of the next 12 departures with destination (S-Bahn/REX also with the line), including ones under 5 min (grey).
 - On the home screen, departures less than 5 minutes away are hidden.
 - Hold the clock/date line to open the settings (Wi-Fi).
+- Data: Wiener Linien in **one** request for all rows and both directions every 15 s; ÖBB one request per direction (2) every 60 s. Switching direction never triggers a request.
+
+## Intercom controls (home screen)
+
+- **Open door** (door icon): one tap sends a door-opener pulse (`FERMAX_DOOR_PULSE_DEFAULT_MS`, hard cap `FERMAX_DOOR_PULSE_MAX_MS`); the button is green while it runs.
+- **Doorbell** (bell / crossed-out bell): tap to mute or unmute the Fermax buzzer. The setting is saved in NVS.
+
+## Memory
+
+Internal RAM is scarce and needed by Wi-Fi (SDIO to the C6) and DMA. Therefore:
+- All LVGL memory is in PSRAM (`components/ui/lv_mem_psram.c`, `CONFIG_LV_USE_CUSTOM_MALLOC`).
+- cJSON (API responses) and mbedTLS allocate in PSRAM; TLS uses software AES/SHA.
+- `esp-intercom → Log heap usage` prints the free internal/DMA/PSRAM memory (typically ~220 KB internal free, ~176 KB largest DMA block).
 
 ## Pin map (Fermax interface)
 

@@ -1,3 +1,6 @@
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_err.h"
 #include "nvs_flash.h"
@@ -21,8 +24,39 @@ static void nvs_init(void)
     ESP_ERROR_CHECK(err);
 }
 
+// --------------------------------------------------------------------------
+// Heap monitor (menuconfig: esp-intercom -> Log heap usage)
+// --------------------------------------------------------------------------
+
+static void heap_log(const char *where)
+{
+#if CONFIG_INTERCOM_HEAP_MONITOR
+    ESP_LOGI("heap", "%-14s internal free %3u KB (min %3u KB, largest %3u KB) | DMA largest %3u KB | PSRAM free %5u KB",
+             where,
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+#endif
+}
+
+#if CONFIG_INTERCOM_HEAP_MONITOR
+static void heap_monitor_task(void *arg)
+{
+    for (int i = 0;; i++) {
+        char where[16];
+        snprintf(where, sizeof(where), "t=%ds", i < 45 ? i * 2 : 90 + (i - 45) * 60);
+        heap_log(where);
+        vTaskDelay(pdMS_TO_TICKS(i < 45 ? 2000 : 60000));  // every 2 s for 90 s, then every minute
+    }
+}
+#endif
+
 void app_main(void)
 {
+    heap_log("boot");
+
     // 1. Intercom outputs to their safe state before anything else runs.
     ESP_ERROR_CHECK(fermax_io_init());
 
@@ -39,15 +73,21 @@ void app_main(void)
     if (bsp_display_start_with_config(&cfg) == NULL) {
         ESP_LOGE(TAG, "display init failed");
     } else {
+        heap_log("display");
         bsp_display_backlight_on();
         ui_init();
+        heap_log("ui_init");
     }
 
     // 4. Network: Wi-Fi via ESP32-C6, SNTP, timezone.
     ESP_ERROR_CHECK(net_start());
+    heap_log("net_start");
 
     // 5. Departure data (waits for Wi-Fi + time on its own).
     ESP_ERROR_CHECK(transit_start());
 
+#if CONFIG_INTERCOM_HEAP_MONITOR
+    xTaskCreate(heap_monitor_task, "heapmon", 3072, NULL, 1, NULL);
+#endif
     ESP_LOGI(TAG, "esp-intercom started");
 }

@@ -1,5 +1,11 @@
 idf_component_register(
     SRCS "ui.c" "ui_settings.c" "img_sbahn_80.c" "img_airplane_22.c"
+         "img_door_64.c" "img_bell_64.c" "img_bell_off_64.c"
     INCLUDE_DIRS "include"
-    PRIV_REQUIRES net transit lwip esp_timer heap
+    PRIV_REQUIRES net transit lwip esp_timer heap fermax_io nvs_flash
     EMBED_FILES "fonts/Montserrat-Medium.ttf")
+
+# LVGL allocator that puts all LVGL memory into PSRAM (CONFIG_LV_USE_CUSTOM_MALLOC).
+# It has to live inside the LVGL library itself, because LVGL calls these functions.
+idf_component_get_property(lvgl_lib lvgl__lvgl COMPONENT_LIB)
+target_sources(${lvgl_lib} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/lv_mem_psram.c")

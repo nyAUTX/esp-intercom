@@ -10,6 +10,8 @@
 #include "transit.h"
 #include "ui.h"
 #include "ui_internal.h"
+#include "fermax_io.h"
+#include "nvs.h"
 
 // Montserrat Medium (SIL OFL 1.1, see fonts/OFL.txt), rendered at runtime with
 // LVGL's TinyTTF so German characters (ä ö ü ß) work at any size.
@@ -165,7 +167,22 @@ static void min_cell_set(min_cell_t *c, const board_dep_t *d, int64_t now, bool 
     lv_text_get_size(&sz, text, c->font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     const int32_t top = (c->h - sz.y) / 2 + c->num_y;
     const int32_t baseline = top + sz.y - c->font->base_line;
-    lv_obj_align(c->num, LV_ALIGN_TOP_RIGHT, 0, top);
+
+    // gw = width of the "glyph slot" the marker is centred under; inset = gap to the right
+    // edge. The asterisk gets a fixed slot as wide as the underline, centred over it, plus a
+    // small inset so its rotated arms aren't clipped at the cell edge.
+    int32_t gw = sz.x;
+    int32_t inset = 0;
+    if (mins <= 0) {
+        gw = 36;
+        inset = 4;
+        lv_obj_set_width(c->num, gw);
+        lv_obj_set_style_text_align(c->num, LV_TEXT_ALIGN_CENTER, 0);
+    } else {
+        lv_obj_set_width(c->num, LV_SIZE_CONTENT);
+        lv_obj_set_style_text_align(c->num, LV_TEXT_ALIGN_AUTO, 0);
+    }
+    lv_obj_align(c->num, LV_ALIGN_TOP_RIGHT, -inset, top);
 
     if (d->barrier_free < 0 || !show_access) {
         lv_obj_add_flag(c->mark, LV_OBJ_FLAG_HIDDEN);  // unknown (OEBB) or switched off for the row
@@ -176,14 +193,14 @@ static void min_cell_set(min_cell_t *c, const board_dep_t *d, int64_t now, bool 
         lv_obj_set_style_bg_color(c->mark, lv_color_hex(color), 0);
         lv_obj_set_size(c->mark, mw, mh);
         lv_obj_set_style_radius(c->mark, d->barrier_free ? 2 : LV_RADIUS_CIRCLE, 0);
-        lv_obj_align(c->mark, LV_ALIGN_TOP_RIGHT, -(sz.x - mw) / 2, baseline + 5);
+        lv_obj_align(c->mark, LV_ALIGN_TOP_RIGHT, -(inset + (gw - mw) / 2), baseline + 5);
     }
 
     if (d->realtime && !muted) {
         lv_obj_remove_flag(c->rt, LV_OBJ_FLAG_HIDDEN);
         // Left of the number, but never past the cell's left edge (it would be clipped).
         const int32_t icon_w = 20;
-        const int32_t x = LV_MIN(sz.x + 1, lv_obj_get_width(c->box) - icon_w);
+        const int32_t x = LV_MIN(inset + gw + 1, lv_obj_get_width(c->box) - icon_w);
         lv_obj_align(c->rt, LV_ALIGN_TOP_RIGHT, -x, LV_MAX(0, top - 2));
     } else {
         lv_obj_add_flag(c->rt, LV_OBJ_FLAG_HIDDEN);
@@ -192,7 +209,8 @@ static void min_cell_set(min_cell_t *c, const board_dep_t *d, int64_t now, bool 
     if (airport) {
         lv_obj_remove_flag(c->plane, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_style_image_recolor(c->plane, lv_color_hex(color), 0);
-        lv_obj_align(c->plane, LV_ALIGN_TOP_RIGHT, -(sz.x + 1), baseline - 22);
+        lv_obj_align(c->plane, LV_ALIGN_TOP_RIGHT, -LV_MIN(inset + gw + 1, lv_obj_get_width(c->box) - 22),
+                     baseline - 22);
     } else {
         lv_obj_add_flag(c->plane, LV_OBJ_FLAG_HIDDEN);
     }
@@ -539,6 +557,8 @@ static void update_status(const transit_status_t *st, int64_t now, bool have_tim
     lv_obj_remove_flag(s_status, LV_OBJ_FLAG_HIDDEN);
 }
 
+static void controls_update(void);
+
 static void refresh_cb(lv_timer_t *t)
 {
     // Runs inside the LVGL task: no extra display lock needed.
@@ -568,10 +588,109 @@ static void refresh_cb(lv_timer_t *t)
         update_row(i, &s_snapshot[i], now, have_time && updated != 0, stale);
     }
     overview_update(now, have_time);
+    controls_update();
     update_status(&st, now, have_time);
 }
 
 // --------------------------------------------------------------------------
+
+// --------------------------------------------------------------------------
+// Intercom controls: door opener (hold 1 s) and doorbell on/off
+// --------------------------------------------------------------------------
+
+extern const lv_image_dsc_t img_door_64;      // generated from assets/door_open.svg
+extern const lv_image_dsc_t img_bell_64;      // generated from assets/bell.svg
+extern const lv_image_dsc_t img_bell_off_64;  // generated from assets/bell_off.svg
+
+static lv_obj_t *s_door_btn;
+static int64_t s_door_open_until;  // ms; button stays green while the opener pulse runs
+static lv_obj_t *s_bell_btn;
+static lv_obj_t *s_bell_img;
+static bool s_bell_on = true;
+
+static int64_t now_ms(void)
+{
+    return esp_timer_get_time() / 1000;
+}
+
+static void on_door_clicked(lv_event_t *e)
+{
+    if (fermax_io_door_pulse(0) == ESP_OK) {
+        s_door_open_until = now_ms() + CONFIG_FERMAX_DOOR_PULSE_DEFAULT_MS;
+        lv_obj_set_style_bg_color(s_door_btn, lv_color_hex(COLOR_REALTIME), 0);
+    }
+}
+
+static void bell_set(bool on, bool save)
+{
+    s_bell_on = on;
+    fermax_io_set_buzzer_mute(!on);  // OC2 is normally-closed: muting energises it
+    lv_image_set_src(s_bell_img, on ? &img_bell_64 : &img_bell_off_64);
+    if (save) {
+        nvs_handle_t h;
+        if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
+            nvs_set_u8(h, "bell", on ? 1 : 0);
+            nvs_commit(h);
+            nvs_close(h);
+        }
+    }
+}
+
+static void on_bell_clicked(lv_event_t *e)
+{
+    bell_set(!s_bell_on, true);
+}
+
+static lv_obj_t *icon_button(lv_obj_t *parent, uint32_t bg, const lv_image_dsc_t *img, lv_event_cb_t cb,
+                             lv_obj_t **img_out)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_height(b, lv_pct(100));
+    lv_obj_set_flex_grow(b, 1);
+    lv_obj_set_style_radius(b, 18, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *i = lv_image_create(b);
+    lv_image_set_src(i, img);
+    lv_obj_center(i);
+    if (img_out) {
+        *img_out = i;
+    }
+    return b;
+}
+
+static void build_controls(lv_obj_t *scr)
+{
+    lv_obj_t *bar = plain_container(scr);
+    lv_obj_set_size(bar, 720 - 2 * 16, 140);
+    lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, -76);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(bar, 14, 0);
+
+    // Door opener: a single tap sends one opener pulse (length and hard cap in fermax_io).
+    s_door_btn = icon_button(bar, COLOR_ACCENT, &img_door_64, on_door_clicked, NULL);
+    // Doorbell: tap toggles on (bell) / off (crossed-out bell). The icons' slash gap is drawn
+    // in COLOR_ROW, so this button keeps that background.
+    s_bell_btn = icon_button(bar, COLOR_ROW, &img_bell_64, on_bell_clicked, &s_bell_img);
+
+    // Restore the last setting (default: bell on).
+    uint8_t on = 1;
+    nvs_handle_t h;
+    if (nvs_open("ui", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "bell", &on);
+        nvs_close(h);
+    }
+    bell_set(on, false);
+}
+
+static void controls_update(void)
+{
+    if (s_door_open_until && now_ms() >= s_door_open_until) {
+        s_door_open_until = 0;
+        lv_obj_set_style_bg_color(s_door_btn, lv_color_hex(COLOR_ACCENT), 0);
+    }
+}
 
 static void on_header_long_pressed(lv_event_t *e)
 {
@@ -636,6 +755,8 @@ void ui_init(void)
     for (size_t i = 0; i < s_row_count; i++) {
         build_row(list, i);
     }
+
+    build_controls(scr);
 
     s_status = text_label(scr, g_ui_font.small, COLOR_MUTED, "");
     lv_obj_set_width(s_status, 720 - 64);
