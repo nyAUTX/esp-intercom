@@ -8,6 +8,8 @@
 #include "lwip/ip4_addr.h"
 #include "net.h"
 #include "ui_internal.h"
+#include "esp_timer.h"
+#include "bsp/display.h"
 
 static lv_obj_t *s_scr;
 static lv_obj_t *s_home;
@@ -367,12 +369,60 @@ static void timer_cb(lv_timer_t *t)
 }
 
 // --------------------------------------------------------------------------
+// Brightness test: sweep the backlight 0 -> 100 -> 0 % for a while, then back to 100 %
+// --------------------------------------------------------------------------
+
+#define BL_TEST_MS    20000  // always ends by itself (the screen is black at 0 %)
+#define BL_PERIOD_MS  2000   // one full 0 -> 100 -> 0 cycle
+
+static lv_obj_t *s_bl_btn;
+static lv_timer_t *s_bl_timer;
+static int64_t s_bl_start_ms;
+
+static void brightness_test_stop(void)
+{
+    if (s_bl_timer) {
+        lv_timer_delete(s_bl_timer);
+        s_bl_timer = NULL;
+    }
+    bsp_display_brightness_set(100);
+    lv_label_set_text(lv_obj_get_child(s_bl_btn, 0), "Helligkeit testen");
+}
+
+static void brightness_test_cb(lv_timer_t *t)
+{
+    const int64_t ms = esp_timer_get_time() / 1000 - s_bl_start_ms;
+    if (ms >= BL_TEST_MS) {
+        brightness_test_stop();
+        return;
+    }
+    const int phase = (int)(ms % BL_PERIOD_MS);
+    const int half = BL_PERIOD_MS / 2;
+    const int pct = phase < half ? phase * 100 / half : (BL_PERIOD_MS - phase) * 100 / half;
+    bsp_display_brightness_set(pct);
+}
+
+static void on_brightness_test_clicked(lv_event_t *e)
+{
+    if (s_bl_timer) {
+        brightness_test_stop();  // tap again to stop early
+        return;
+    }
+    s_bl_start_ms = esp_timer_get_time() / 1000;
+    s_bl_timer = lv_timer_create(brightness_test_cb, 30, NULL);
+    lv_label_set_text(lv_obj_get_child(s_bl_btn, 0), "Test stoppen");
+}
+
+// --------------------------------------------------------------------------
 // Screen
 // --------------------------------------------------------------------------
 
 static void on_back_clicked(lv_event_t *e)
 {
     dialog_close();
+    if (s_bl_timer) {
+        brightness_test_stop();
+    }
     lv_timer_pause(s_timer);
     lv_screen_load(s_home);
 }
@@ -452,6 +502,8 @@ static void build(void)
                           "Uhrzeit gedrückt halten: diese Einstellungen.");
     lv_obj_set_width(src, lv_pct(100));
     lv_label_set_long_mode(src, LV_LABEL_LONG_MODE_WRAP);
+
+    s_bl_btn = button(info, "Helligkeit testen", COLOR_ACCENT, on_brightness_test_clicked);
 
     s_timer = lv_timer_create(timer_cb, 500, NULL);
     lv_timer_pause(s_timer);

@@ -28,10 +28,10 @@ static void *cjson_psram_malloc(size_t size)
 
 #define MAX_ROWS            8
 // Wiener Linien: ONE request for all rows and both directions (6 stopIds), every 15 s
-// (their fair-use minimum). ÖBB: one request per direction filter (2), every 60 s - the
+// (their fair-use minimum). ÖBB: one request per direction filter (2), every 40 s - the
 // stboard endpoint can only filter one direction per call and is unofficial.
 #define WL_PERIOD_S         15
-#define OEBB_PERIOD_S       60
+#define OEBB_PERIOD_S       40
 #define RETRY_PERIOD_S      15
 #define HTTP_MAX_BODY       (256 * 1024)
 #define URL_MAX             512

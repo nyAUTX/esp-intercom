@@ -616,7 +616,8 @@ static int64_t now_ms(void)
 static void on_door_clicked(lv_event_t *e)
 {
     if (fermax_io_door_pulse(0) == ESP_OK) {
-        s_door_open_until = now_ms() + CONFIG_FERMAX_DOOR_PULSE_DEFAULT_MS;
+        // Green for at least 2 s (or the whole pulse, if longer) as feedback.
+        s_door_open_until = now_ms() + LV_MAX(2000, CONFIG_FERMAX_DOOR_PULSE_DEFAULT_MS);
         lv_obj_set_style_bg_color(s_door_btn, lv_color_hex(COLOR_REALTIME), 0);
     }
 }
@@ -626,6 +627,8 @@ static void bell_set(bool on, bool save)
     s_bell_on = on;
     fermax_io_set_buzzer_mute(!on);  // OC2 is normally-closed: muting energises it
     lv_image_set_src(s_bell_img, on ? &img_bell_64 : &img_bell_off_64);
+    // Blue like the door button when the bell is on, red while it is muted.
+    lv_obj_set_style_bg_color(s_bell_btn, lv_color_hex(on ? COLOR_ACCENT : COLOR_ERROR), 0);
     if (save) {
         nvs_handle_t h;
         if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
@@ -670,9 +673,9 @@ static void build_controls(lv_obj_t *scr)
 
     // Door opener: a single tap sends one opener pulse (length and hard cap in fermax_io).
     s_door_btn = icon_button(bar, COLOR_ACCENT, &img_door_64, on_door_clicked, NULL);
-    // Doorbell: tap toggles on (bell) / off (crossed-out bell). The icons' slash gap is drawn
-    // in COLOR_ROW, so this button keeps that background.
-    s_bell_btn = icon_button(bar, COLOR_ROW, &img_bell_64, on_bell_clicked, &s_bell_img);
+    // Doorbell: tap toggles on (bell, blue) / off (crossed-out bell, red). The crossed-out
+    // icon's separator stripe is drawn in COLOR_ERROR to match the red background.
+    s_bell_btn = icon_button(bar, COLOR_ACCENT, &img_bell_64, on_bell_clicked, &s_bell_img);
 
     // Restore the last setting (default: bell on).
     uint8_t on = 1;
