@@ -1,0 +1,22 @@
+menu "esp-intercom"
+
+    config INTERCOM_WIFI_SSID
+        string "Wi-Fi SSID"
+        default ""
+        help
+            Stored only in the local (git-ignored) sdkconfig. Moves to
+            NVS-based provisioning in milestone M8.
+
+    config INTERCOM_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+
+    config INTERCOM_TZ
+        string "POSIX timezone"
+        default "CET-1CEST,M3.5.0,M10.5.0/3"
+
+    config INTERCOM_NTP_SERVER
+        string "NTP server"
+        default "pool.ntp.org"
+
+endmenu
