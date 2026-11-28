@@ -171,8 +171,10 @@ static void dialog_open(const char *ssid, bool secure)
 {
     dialog_close();
 
-    // Full-screen dimmed overlay that blocks touches to the list behind it.
-    s_dialog = lv_obj_create(s_scr);
+    // Full-screen dimmed overlay on the top layer: it floats above the settings
+    // screen (whose flex column layout would otherwise squeeze it in as a child)
+    // and blocks touches to the list behind it.
+    s_dialog = lv_obj_create(lv_layer_top());
     lv_obj_set_size(s_dialog, lv_pct(100), lv_pct(100));
     lv_obj_remove_flag(s_dialog, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(s_dialog, lv_color_hex(0x000000), 0);
