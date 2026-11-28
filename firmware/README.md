@@ -15,10 +15,10 @@ ESP-IDF v5.5 project for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5. See [../docs/
 
 ## Build and flash (PowerShell)
 
-Activate ESP-IDF (installed by EIM at `C:\esp\v5.5.2`):
+Activate ESP-IDF (installed by EIM at `C:\esp\v5.5.5`):
 
 ```powershell
-. 'C:\Espressif\tools\Microsoft.v5.5.2.PowerShell_profile.ps1'
+. 'C:\Espressif\tools\Microsoft.v5.5.5.PowerShell_profile.ps1'
 ```
 
 Set the Wi-Fi credentials under **esp-intercom**. They are stored only in the git-ignored `sdkconfig`:
@@ -38,6 +38,8 @@ idf.py -p COM5 flash monitor
 Use the "USB TO UART" USB-C port. Replace `COM5` with the port Windows assigns.
 
 ### ESP32-P4 silicon revision
+
+**ESP-IDF ≥ 5.5.3 is required.** This board has chip revision **v3.2 (ECO7)**, which shows in the boot ROM banner as `esp32p4-eco7`. With ESP-IDF 5.5.2, flashing fails (`Unable to verify flash chip connection`), and the bootloader hangs in a `CHIP_LP_WDT_RESET` loop. Verified working with ESP-IDF 5.5.5.
 
 The default build targets **rev3.x** silicon (the Waveshare default). If the boot log shows a rev1.x chip (e.g. `chip revision: v1.3`), build the rev1 profile in its own build directory:
 

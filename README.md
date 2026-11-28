@@ -4,3 +4,4 @@ Departure monitor (Wiener Linien + ÖBB) and Fermax 4+N intercom replacement, bu
 
 - [docs/PLAN.md](docs/PLAN.md): hardware, intercom interface, data sources, milestones
 - [firmware/](firmware/): ESP-IDF project
+- [docs/CLION_SETUP.md](docs/CLION_SETUP.md): step-by-step CLion setup, build and flash
