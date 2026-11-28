@@ -6,6 +6,7 @@
 #include "board.h"
 #include "transit_parse.h"
 #include "vienna_time.h"
+#include "ambient_calc.h"
 
 static int g_failures;
 static int g_checks;
@@ -313,6 +314,49 @@ static void test_oebb(const char *fixtures)
     CHECK(oebb_parse_stboard("no json here", 12, oebb_collect, &c) == -1);
 }
 
+// --- ambient light ------------------------------------------------------------
+
+static int approx(float a, float b, float tol)
+{
+    return a > b - tol && a < b + tol;
+}
+
+static void test_ambient(void)
+{
+    // Conversion: 100 ms integration, gain x2 -> 0.0336 lx/count; gain x1/8 -> 0.5376 lx/count.
+    CHECK(approx(veml7700_lux(1000, VEML_MODE_HIGH), 33.6f, 0.01f));
+    CHECK(approx(veml7700_lux(1000, VEML_MODE_LOW), 537.6f, 0.1f));
+    CHECK(veml7700_lux(0, VEML_MODE_HIGH) == 0.0f);
+    CHECK(veml7700_lux(20000, VEML_MODE_LOW) > 20000 * 0.5376f);  // correction raises high values
+
+    // Config register: gain bits 12:11, IT 100 ms, powered on.
+    CHECK(veml7700_conf(VEML_MODE_HIGH) == 0x0800);
+    CHECK(veml7700_conf(VEML_MODE_LOW) == 0x1000);
+
+    // Auto-range with hysteresis.
+    CHECK(veml7700_next_mode(VEML_MODE_HIGH, 61000) == VEML_MODE_LOW);
+    CHECK(veml7700_next_mode(VEML_MODE_HIGH, 30000) == VEML_MODE_HIGH);
+    CHECK(veml7700_next_mode(VEML_MODE_LOW, 2000) == VEML_MODE_HIGH);
+    CHECK(veml7700_next_mode(VEML_MODE_LOW, 5000) == VEML_MODE_LOW);
+
+    // Brightness curve: endpoints, mid points, monotonic, always 1..100.
+    CHECK(ambient_brightness_for_lux(0) == 1);
+    CHECK(ambient_brightness_for_lux(10) == 8);
+    CHECK(ambient_brightness_for_lux(200) == 40);
+    CHECK(ambient_brightness_for_lux(5000) == 100);
+    int prev = 0;
+    for (float lux = 0; lux < 4000; lux = lux * 1.2f + 0.5f) {
+        const int pct = ambient_brightness_for_lux(lux);
+        CHECK(pct >= prev && pct >= 1 && pct <= 100);
+        prev = pct;
+    }
+
+    // Smoothing steps.
+    CHECK(ambient_brightness_step(10, 50, 3) == 13);
+    CHECK(ambient_brightness_step(50, 10, 3) == 47);
+    CHECK(ambient_brightness_step(10, 12, 3) == 12);
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "test/fixtures";
@@ -320,6 +364,7 @@ int main(int argc, char **argv)
     test_board();
     test_wl(fixtures);
     test_oebb(fixtures);
+    test_ambient();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

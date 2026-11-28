@@ -11,6 +11,8 @@
 #include "net.h"
 #include "transit.h"
 #include "ui.h"
+#include "ambient.h"
+#include "ha_mqtt.h"
 
 static const char *TAG = "main";
 
@@ -74,6 +76,9 @@ void app_main(void)
         ESP_LOGE(TAG, "display init failed");
     } else {
         heap_log("display");
+        // Light sensor on the board's I2C bus (shared with touch/audio); optional.
+        bsp_i2c_init();
+        ambient_start(bsp_i2c_get_handle());
         bsp_display_backlight_on();
         ui_init();
         heap_log("ui_init");
@@ -85,6 +90,9 @@ void app_main(void)
 
     // 5. Departure data (waits for Wi-Fi + time on its own).
     ESP_ERROR_CHECK(transit_start());
+
+    // 6. Home Assistant over MQTT (optional; reconnects on its own).
+    ha_mqtt_start(ui_ha_callbacks(), ambient_present());
 
 #if CONFIG_INTERCOM_HEAP_MONITOR
     xTaskCreate(heap_monitor_task, "heapmon", 3072, NULL, 1, NULL);

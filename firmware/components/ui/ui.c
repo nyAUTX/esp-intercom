@@ -12,6 +12,8 @@
 #include "ui_internal.h"
 #include "fermax_io.h"
 #include "nvs.h"
+#include "freertos/queue.h"
+#include "ha_mqtt.h"
 
 // Montserrat Medium (SIL OFL 1.1, see fonts/OFL.txt), rendered at runtime with
 // LVGL's TinyTTF so German characters (ä ö ü ß) work at any size.
@@ -589,6 +591,7 @@ static void refresh_cb(lv_timer_t *t)
     }
     overview_update(now, have_time);
     controls_update();
+    ui_brightness_tick();
     update_status(&st, now, have_time);
 }
 
@@ -613,13 +616,18 @@ static int64_t now_ms(void)
     return esp_timer_get_time() / 1000;
 }
 
-static void on_door_clicked(lv_event_t *e)
+static void door_open(void)
 {
     if (fermax_io_door_pulse(0) == ESP_OK) {
         // Green for at least 2 s (or the whole pulse, if longer) as feedback.
         s_door_open_until = now_ms() + LV_MAX(2000, CONFIG_FERMAX_DOOR_PULSE_DEFAULT_MS);
         lv_obj_set_style_bg_color(s_door_btn, lv_color_hex(COLOR_REALTIME), 0);
     }
+}
+
+static void on_door_clicked(lv_event_t *e)
+{
+    door_open();
 }
 
 static void bell_set(bool on, bool save)
@@ -629,6 +637,7 @@ static void bell_set(bool on, bool save)
     lv_image_set_src(s_bell_img, on ? &img_bell_64 : &img_bell_off_64);
     // Blue like the door button when the bell is on, red while it is muted.
     lv_obj_set_style_bg_color(s_bell_btn, lv_color_hex(on ? COLOR_ACCENT : COLOR_ERROR), 0);
+    ha_mqtt_report_bell(on);
     if (save) {
         nvs_handle_t h;
         if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
@@ -661,6 +670,156 @@ static lv_obj_t *icon_button(lv_obj_t *parent, uint32_t bg, const lv_image_dsc_t
         *img_out = i;
     }
     return b;
+}
+
+// --------------------------------------------------------------------------
+// Three configurable buttons: each fires a Home Assistant device trigger; the labels can be
+// set from Home Assistant (text entities) and are saved in NVS.
+// --------------------------------------------------------------------------
+
+static lv_obj_t *s_ha_btn[HA_BUTTON_COUNT];
+static lv_obj_t *s_ha_lbl[HA_BUTTON_COUNT];
+static int64_t s_ha_flash_until[HA_BUTTON_COUNT];
+
+static void ha_label_set(int i, const char *text, bool save)
+{
+    char key[8];
+    snprintf(key, sizeof(key), "lbl%d", i + 1);
+    lv_label_set_text(s_ha_lbl[i], text);
+    if (save) {
+        nvs_handle_t h;
+        if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
+            nvs_set_str(h, key, text);
+            nvs_commit(h);
+            nvs_close(h);
+        }
+    }
+    ha_mqtt_report_label(i, text);
+}
+
+static void on_ha_button(lv_event_t *e)
+{
+    const int i = (int)(uintptr_t)lv_event_get_user_data(e);
+    const bool ok = ha_mqtt_state() == HA_STATE_CONNECTED;
+    ha_mqtt_button_pressed(i);
+    // Feedback: green = sent to Home Assistant, red = not connected.
+    lv_obj_set_style_bg_color(s_ha_btn[i], lv_color_hex(ok ? COLOR_REALTIME : COLOR_ERROR), 0);
+    s_ha_flash_until[i] = now_ms() + 600;
+}
+
+static void build_ha_buttons(lv_obj_t *scr)
+{
+    lv_obj_t *bar = plain_container(scr);
+    lv_obj_set_size(bar, 720 - 2 * 16, 110);
+    lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, -76 - 140 - 14);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(bar, 14, 0);
+
+    nvs_handle_t h = 0;
+    if (nvs_open("ui", NVS_READONLY, &h) != ESP_OK) {
+        h = 0;
+    }
+    for (int i = 0; i < HA_BUTTON_COUNT; i++) {
+        lv_obj_t *b = lv_button_create(bar);
+        lv_obj_set_height(b, lv_pct(100));
+        lv_obj_set_flex_grow(b, 1);
+        lv_obj_set_style_radius(b, 18, 0);
+        lv_obj_set_style_shadow_width(b, 0, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(COLOR_ROW), 0);
+        lv_obj_add_event_cb(b, on_ha_button, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
+        s_ha_btn[i] = b;
+        s_ha_lbl[i] = text_label(b, g_ui_font.body, COLOR_TEXT, "");
+        lv_obj_set_width(s_ha_lbl[i], lv_pct(100));
+        lv_obj_set_style_text_align(s_ha_lbl[i], LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_long_mode(s_ha_lbl[i], LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_center(s_ha_lbl[i]);
+
+        char key[8];
+        char text[HA_LABEL_MAX + 1];
+        size_t len = sizeof(text);
+        snprintf(key, sizeof(key), "lbl%d", i + 1);
+        if (h == 0 || nvs_get_str(h, key, text, &len) != ESP_OK || text[0] == '\0') {
+            snprintf(text, sizeof(text), "Taste %d", i + 1);
+        }
+        ha_label_set(i, text, false);
+    }
+    if (h) {
+        nvs_close(h);
+    }
+}
+
+// Commands from Home Assistant arrive on the MQTT task. They are queued and applied here in
+// the LVGL task: taking the display lock from the MQTT task could deadlock against the LVGL
+// task publishing a state report through the MQTT client.
+typedef enum { HA_CMD_DOOR, HA_CMD_BELL, HA_CMD_BRIGHTNESS, HA_CMD_AUTO, HA_CMD_LABEL } ha_cmd_type_t;
+typedef struct {
+    ha_cmd_type_t type;
+    int value;
+    char text[HA_LABEL_MAX + 1];
+} ha_cmd_t;
+
+static QueueHandle_t s_ha_q;
+
+static void ha_queue(ha_cmd_type_t type, int value, const char *text)
+{
+    ha_cmd_t c = { .type = type, .value = value };
+    if (text) {
+        strlcpy(c.text, text, sizeof(c.text));
+    }
+    if (s_ha_q) {
+        xQueueSend(s_ha_q, &c, 0);
+    }
+}
+
+static void cb_door(void) { ha_queue(HA_CMD_DOOR, 0, NULL); }
+static void cb_bell(bool on) { ha_queue(HA_CMD_BELL, on, NULL); }
+static void cb_brightness(int pct) { ha_queue(HA_CMD_BRIGHTNESS, pct, NULL); }
+static void cb_auto(bool on) { ha_queue(HA_CMD_AUTO, on, NULL); }
+static void cb_label(int i, const char *text) { ha_queue(HA_CMD_LABEL, i, text); }
+
+static const ha_callbacks_t s_ha_callbacks = {
+    .door_open = cb_door,
+    .bell_set = cb_bell,
+    .brightness_set = cb_brightness,
+    .auto_brightness_set = cb_auto,
+    .label_set = cb_label,
+};
+
+const ha_callbacks_t *ui_ha_callbacks(void)
+{
+    return &s_ha_callbacks;
+}
+
+static void ha_cmd_timer_cb(lv_timer_t *t)
+{
+    ha_cmd_t c;
+    while (s_ha_q && xQueueReceive(s_ha_q, &c, 0) == pdTRUE) {
+        switch (c.type) {
+        case HA_CMD_DOOR:
+            door_open();
+            break;
+        case HA_CMD_BELL:
+            bell_set(c.value != 0, true);
+            break;
+        case HA_CMD_BRIGHTNESS:
+            ui_brightness_set_manual(c.value);
+            break;
+        case HA_CMD_AUTO:
+            ui_brightness_set_auto(c.value != 0);
+            break;
+        case HA_CMD_LABEL:
+            if (c.value >= 0 && c.value < HA_BUTTON_COUNT) {
+                ha_label_set(c.value, c.text, true);
+            }
+            break;
+        }
+    }
+    for (int i = 0; i < HA_BUTTON_COUNT; i++) {
+        if (s_ha_flash_until[i] && now_ms() >= s_ha_flash_until[i]) {
+            s_ha_flash_until[i] = 0;
+            lv_obj_set_style_bg_color(s_ha_btn[i], lv_color_hex(COLOR_ROW), 0);
+        }
+    }
 }
 
 static void build_controls(lv_obj_t *scr)
@@ -713,7 +872,7 @@ void ui_init(void)
     g_ui_font.title = ttf(40);
     g_ui_font.body = ttf(30);
 
-    ui_brightness_apply_saved();
+    ui_brightness_init();
 
     s_snapshot = heap_caps_calloc(MAX_ROWS, sizeof(*s_snapshot), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     assert(s_snapshot != NULL);
@@ -762,6 +921,9 @@ void ui_init(void)
     }
 
     build_controls(scr);
+    build_ha_buttons(scr);
+    s_ha_q = xQueueCreate(8, sizeof(ha_cmd_t));
+    lv_timer_create(ha_cmd_timer_cb, 100, NULL);
 
     s_status = text_label(scr, g_ui_font.small, COLOR_MUTED, "");
     lv_obj_set_width(s_status, 720 - 64);

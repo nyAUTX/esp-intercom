@@ -104,7 +104,7 @@ The four channels:
 
 - **Door → flat:** line 6 is a speaker-level signal meant for a 16 Ω earpiece. We tap it across a 16–22 Ω dummy load through a 1:1 600 Ω audio isolation transformer (e.g. Triad TY-250P / any 600:600 line transformer) into the line input of an external I2S codec.
 - **Flat → door:** the codec's line output goes through a resistive attenuator (down to a few mV, like a dynamic mic) and a second isolation transformer. The transformer secondary sits in the 1 → 2 path where the 50 Ω dynamic mic used to be. The secondary's DC resistance has to pass the "mic supply" current like the original mic did, so measure the original mic's DC resistance and match it.
-- **External I2S codec module:** ES8388 (I2C `0x10`) or WM8960 (`0x1A`). Both have line in and line out, sit on the shared I2C bus without address conflicts, and run on a second I2S controller (the P4 has three).
+- **External I2S codec module:** WM8960 (I2C `0x1A`), with line in and line out, on a second I2S controller (the P4 has three). Not ES8388: its address `0x10` is taken by the VEML7700 light sensor.
 - **In the room**, the board's own ES8311 speaker and ES7210 dual mics give hands-free audio. The ESP bridges the two digitally, with echo cancellation from esp-sr AFE. The first version is **push-to-talk** (half duplex) to avoid echo and feedback. Full duplex comes later.
 
 General rules:
@@ -156,7 +156,8 @@ These numbers fix the OC1/OC4 ratings, the OC3 resistor, the audio attenuator an
 | 1 | LTV-814 / PC814 (AC-input opto) | OC3 call detect |
 | 1 | Original Fermax buzzer coil (reused from the old handset) | fail-safe bell |
 | 2 | 600:600 Ω audio isolation transformer | door audio in/out |
-| 1 | ES8388 or WM8960 I2S codec breakout (line in + line out) | intercom audio |
+| 1 | WM8960 I2S codec breakout (line in + line out) | intercom audio |
+| 1 | Adafruit VEML7700 light sensor (STEMMA QT, I2C `0x10`) | automatic brightness, lux for Home Assistant |
 | — | Resistors (330 Ω ×3, 100 kΩ ×3, 10 kΩ, 1.2 kΩ ½ W / 270 Ω, 18 Ω 1 W dummy load, attenuator), 1 µF film caps | |
 | 1 | 5-way screw terminal (Fermax 1/2/3/4/6), perfboard or small PCB on the 40-pin header | |
 | 1 | 5 V ≥ 2 A USB supply (separate, isolated) | |

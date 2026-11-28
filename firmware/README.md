@@ -10,7 +10,9 @@ ESP-IDF v5.5 project for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5. See [../docs/
 | `components/fermax_io/` | Fermax 4+N interface: door opener, buzzer mute, hook, call detect |
 | `components/net/` | Wi-Fi through the ESP32-C6 (esp_hosted / esp_wifi_remote), SNTP, timezone |
 | `components/transit/` | Wiener Linien + ÖBB fetching, parsers, board model, station config (`src/board_config.c`) |
-| `components/ui/` | LVGL screens: clock, departure board (tap a row = opposite direction), status |
+| `components/ui/` | LVGL screens: clock, departure board, door/bell and Home Assistant buttons, settings |
+| `components/ambient/` | VEML7700 light sensor driver and brightness curve |
+| `components/ha_mqtt/` | MQTT client with Home Assistant discovery |
 | `test/` | Host-side parser/model tests with captured API fixtures |
 
 ## Build and flash (PowerShell)
@@ -74,6 +76,39 @@ Configured in `components/transit/src/board_config.c`:
 - **Open door** (door icon): one tap sends a door-opener pulse (`FERMAX_DOOR_PULSE_DEFAULT_MS`, hard cap `FERMAX_DOOR_PULSE_MAX_MS`); the button is green for 2 s.
 - **Doorbell** (bell / crossed-out bell): tap to mute or unmute the Fermax buzzer; blue = on, red = muted. The setting is saved in NVS.
 - Settings → **Helligkeit**: slider 5–100 % (0 % would be PWM duty 0), saved in NVS and applied at start-up.
+
+## Light sensor (optional)
+
+Adafruit VEML7700 breakout on the board's I2C bus (address `0x10`), which it shares with touch and audio:
+
+| VEML7700 | Board (40-pin header) |
+|---|---|
+| VIN | 3V3 (pin 2 or 18) |
+| GND | GND (e.g. pin 5) |
+| SDA | GPIO7 (pin 4) |
+| SCL | GPIO8 (pin 6) |
+
+The sensor is detected at start-up (log: `ambient: VEML7700 found`). It is read every second with automatic range switching (~0–2000 lx fine, up to ~35000 lx coarse). With the sensor, Settings shows the lux value and an **Automatisch** switch; the backlight then follows a log curve (dark room 1–3 %, living room 20–40 %, daylight 100 %), changing at most 3 % per second. Without a sensor everything else works as before.
+
+## Home Assistant (MQTT)
+
+Set the broker in `idf.py menuconfig` → **Home Assistant (MQTT)** (URI e.g. `mqtt://192.168.1.10:1883`, user, password; stored only in the git-ignored `sdkconfig`). The device then appears automatically through MQTT discovery as **Intercom**:
+
+| Entity | Type | Notes |
+|---|---|---|
+| Tür öffnen | button | sends one door-opener pulse; can be disabled in menuconfig (`HA_MQTT_DOOR_ENABLE`) |
+| Klingel | switch | mute/unmute the bell, synced with the button on the screen |
+| Helligkeit | number 1–100 % | sets the brightness manually (switches automatic off) |
+| Automatische Helligkeit | switch | only with light sensor |
+| Umgebungslicht | sensor (lx) | only with light sensor; sent on >10 % change, at least every minute |
+| Taste 1–3 Beschriftung | text | label of the three buttons on the home screen (max. 16 characters, saved on the device) |
+| Taste 1–3 | device trigger | "Taste N gedrückt": use it as an automation trigger |
+
+Topics live under `esp-intercom/intercom_<mac>/…`, availability under `…/status` (last will `offline`). When Home Assistant restarts, the device announces itself again.
+
+**Security:** anyone who can publish to the broker can open the door. Use broker authentication (the Mosquitto add-on requires it by default) or turn `HA_MQTT_DOOR_ENABLE` off.
+
+On the home screen, the three buttons flash green when the press reached Home Assistant and red when MQTT is not connected.
 
 ## Memory
 

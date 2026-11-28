@@ -20,8 +20,11 @@ typedef struct {
 
 extern ui_fonts_t g_ui_font;
 
-/** Apply the brightness saved in the settings (call once after the display started). */
-void ui_brightness_apply_saved(void);
+// Brightness (ui_settings.c): manual or automatic (light sensor), saved, reported to HA.
+void ui_brightness_init(void);          // once, after the display started
+void ui_brightness_set_manual(int pct); // also switches automatic off
+void ui_brightness_set_auto(bool on);
+void ui_brightness_tick(void);          // every second (LVGL task)
 
 /** Open the settings screen (call from the LVGL task, e.g. an event callback). */
 void ui_settings_open(void);

@@ -1,0 +1,49 @@
+#pragma once
+// Home Assistant integration over MQTT (MQTT discovery).
+//
+// Entities: door button, doorbell switch, display brightness (number), automatic
+// brightness (switch, with light sensor), illuminance (sensor), 3 device triggers for the
+// on-screen buttons and their labels (text). Commands arrive through callbacks, which are
+// called from the MQTT task (take the display lock before touching LVGL).
+
+#include <stdbool.h>
+#include "esp_err.h"
+
+#define HA_BUTTON_COUNT 3
+#define HA_LABEL_MAX    16
+
+typedef struct {
+    void (*door_open)(void);
+    void (*bell_set)(bool on);
+    void (*brightness_set)(int pct);        // 1..100, manual brightness
+    void (*auto_brightness_set)(bool on);
+    void (*label_set)(int index, const char *text);  // index 0..HA_BUTTON_COUNT-1
+} ha_callbacks_t;
+
+typedef enum {
+    HA_STATE_DISABLED,     // no broker configured
+    HA_STATE_CONNECTING,
+    HA_STATE_CONNECTED,
+} ha_state_t;
+
+/**
+ * Start the MQTT client (broker from NVS, else menuconfig). Safe to call before Wi-Fi is up;
+ * the client reconnects on its own. has_light_sensor decides whether the illuminance and
+ * automatic-brightness entities are announced.
+ */
+esp_err_t ha_mqtt_start(const ha_callbacks_t *cb, bool has_light_sensor);
+
+ha_state_t ha_mqtt_state(void);
+
+/** Broker URI in use ("" if none). */
+const char *ha_mqtt_broker(void);
+
+// State reports (cached and re-sent after every (re)connect / Home Assistant restart).
+void ha_mqtt_report_bell(bool on);
+void ha_mqtt_report_brightness(int pct);
+void ha_mqtt_report_auto_brightness(bool on);
+void ha_mqtt_report_label(int index, const char *text);
+void ha_mqtt_report_lux(float lux);     // throttled internally
+
+/** An on-screen button was pressed (fires the Home Assistant device trigger). */
+void ha_mqtt_button_pressed(int index);
