@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "freertos/timers.h"
 #include "esp_log.h"
 #include "esp_check.h"
@@ -9,15 +10,30 @@
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
+#include "nvs.h"
 #include "net.h"
 
 static const char *TAG = "net";
 
+#define NVS_NS        "wifi_cfg"
+#define NVS_KEY_SSID  "ssid"
+#define NVS_KEY_PASS  "pass"
+
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static net_status_t s_status = { .state = NET_STATE_UNCONFIGURED };
+static char s_ssid[33];
 static volatile bool s_time_synced;
+static volatile bool s_scanning;
 static TimerHandle_t s_retry_timer;
 static int s_retry_count;
+
+static net_scan_state_t s_scan_state = NET_SCAN_IDLE;
+static net_ap_t s_scan_results[NET_SCAN_MAX];
+static int s_scan_count;
+
+// ---------------------------------------------------------------------------
+// State helpers
+// ---------------------------------------------------------------------------
 
 static void set_status(net_state_t state, uint32_t ip)
 {
@@ -40,27 +56,150 @@ bool net_time_synced(void)
     return s_time_synced;
 }
 
+void net_get_ssid(char *out, size_t out_size)
+{
+    portENTER_CRITICAL(&s_lock);
+    strlcpy(out, s_ssid, out_size);
+    portEXIT_CRITICAL(&s_lock);
+}
+
+static bool is_configured(void)
+{
+    portENTER_CRITICAL(&s_lock);
+    const bool configured = s_ssid[0] != '\0';
+    portEXIT_CRITICAL(&s_lock);
+    return configured;
+}
+
+bool net_reason_is_auth_failure(uint8_t reason)
+{
+    switch (reason) {
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_MIC_FAILURE:
+    case WIFI_REASON_CONNECTION_FAIL:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Credentials (NVS, fallback: menuconfig)
+// ---------------------------------------------------------------------------
+
+static void load_credentials(char *ssid, size_t ssid_size, char *pass, size_t pass_size)
+{
+    ssid[0] = pass[0] = '\0';
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        size_t len = ssid_size;
+        if (nvs_get_str(h, NVS_KEY_SSID, ssid, &len) != ESP_OK) {
+            ssid[0] = '\0';
+        }
+        len = pass_size;
+        if (nvs_get_str(h, NVS_KEY_PASS, pass, &len) != ESP_OK) {
+            pass[0] = '\0';
+        }
+        nvs_close(h);
+    }
+    if (ssid[0] == '\0') {  // nothing saved yet: use menuconfig values
+        strlcpy(ssid, CONFIG_INTERCOM_WIFI_SSID, ssid_size);
+        strlcpy(pass, CONFIG_INTERCOM_WIFI_PASSWORD, pass_size);
+    }
+}
+
+static esp_err_t apply_config(const char *ssid, const char *pass)
+{
+    wifi_config_t wc = { 0 };
+    strlcpy((char *)wc.sta.ssid, ssid, sizeof(wc.sta.ssid));
+    strlcpy((char *)wc.sta.password, pass, sizeof(wc.sta.password));
+    wc.sta.threshold.authmode = pass[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+    wc.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+    return esp_wifi_set_config(WIFI_IF_STA, &wc);
+}
+
+esp_err_t net_set_credentials(const char *ssid, const char *password)
+{
+    const size_t slen = ssid ? strlen(ssid) : 0;
+    const size_t plen = password ? strlen(password) : 0;
+    if (slen == 0 || slen > 32 || (plen > 0 && plen < 8) || plen > 63) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    nvs_handle_t h;
+    ESP_RETURN_ON_ERROR(nvs_open(NVS_NS, NVS_READWRITE, &h), TAG, "nvs open");
+    esp_err_t err = nvs_set_str(h, NVS_KEY_SSID, ssid);
+    if (err == ESP_OK) {
+        err = nvs_set_str(h, NVS_KEY_PASS, password ? password : "");
+    }
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
+    nvs_close(h);
+    ESP_RETURN_ON_ERROR(err, TAG, "nvs write");
+
+    portENTER_CRITICAL(&s_lock);
+    strlcpy(s_ssid, ssid, sizeof(s_ssid));
+    s_status.last_reason = 0;
+    s_status.failed_attempts = 0;
+    portEXIT_CRITICAL(&s_lock);
+
+    ESP_LOGI(TAG, "new credentials saved for \"%s\", reconnecting", ssid);
+    s_retry_count = 0;
+    xTimerStop(s_retry_timer, 0);
+    esp_wifi_disconnect();
+    ESP_RETURN_ON_ERROR(apply_config(ssid, password ? password : ""), TAG, "set config");
+    set_status(NET_STATE_CONNECTING, 0);
+    esp_wifi_connect();
+    return ESP_OK;
+}
+
+// ---------------------------------------------------------------------------
+// Events
+// ---------------------------------------------------------------------------
+
 static void retry_cb(TimerHandle_t t)
 {
-    esp_wifi_connect();
+    if (!s_scanning && is_configured()) {
+        esp_wifi_connect();
+    }
 }
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
+        if (is_configured()) {
+            esp_wifi_connect();
+        }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = data;
+        portENTER_CRITICAL(&s_lock);
+        s_status.last_reason = d->reason;
+        s_status.failed_attempts++;
+        portEXIT_CRITICAL(&s_lock);
+        if (!is_configured()) {
+            set_status(NET_STATE_UNCONFIGURED, 0);
+            return;
+        }
+        set_status(NET_STATE_CONNECTING, 0);
+        if (s_scanning) {
+            return;  // the scan task reconnects when it is done
+        }
         // Exponential backoff: 1 s, 2 s, 4 s ... capped at 32 s.
         uint32_t delay_ms = 1000u << (s_retry_count < 5 ? s_retry_count : 5);
         s_retry_count++;
-        set_status(NET_STATE_CONNECTING, 0);
         ESP_LOGW(TAG, "disconnected (reason %d), retry in %lu ms", d->reason, (unsigned long)delay_ms);
         xTimerChangePeriod(s_retry_timer, pdMS_TO_TICKS(delay_ms), 0);  // also (re)starts it
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *e = data;
         ESP_LOGI(TAG, "connected, ip " IPSTR, IP2STR(&e->ip_info.ip));
         s_retry_count = 0;
+        portENTER_CRITICAL(&s_lock);
+        s_status.last_reason = 0;
+        s_status.failed_attempts = 0;
+        portEXIT_CRITICAL(&s_lock);
         set_status(NET_STATE_CONNECTED, e->ip_info.ip.addr);
     }
 }
@@ -71,16 +210,134 @@ static void on_time_sync(struct timeval *tv)
     ESP_LOGI(TAG, "time synchronised");
 }
 
+// ---------------------------------------------------------------------------
+// Scan
+// ---------------------------------------------------------------------------
+
+static int cmp_rssi(const void *a, const void *b)
+{
+    return ((const net_ap_t *)b)->rssi - ((const net_ap_t *)a)->rssi;
+}
+
+static void scan_task(void *arg)
+{
+    xTimerStop(s_retry_timer, 0);
+    if (net_get_status().state != NET_STATE_CONNECTED) {
+        esp_wifi_disconnect();  // a pending connect attempt blocks scanning
+    }
+
+    wifi_scan_config_t sc = { .show_hidden = false };
+    esp_err_t err = ESP_FAIL;
+    for (int i = 0; i < 3 && err != ESP_OK; i++) {
+        err = esp_wifi_scan_start(&sc, true);
+        if (err != ESP_OK) {
+            vTaskDelay(pdMS_TO_TICKS(500));
+        }
+    }
+
+    net_ap_t results[NET_SCAN_MAX];
+    int count = 0;
+    if (err == ESP_OK) {
+        uint16_t n = 32;
+        wifi_ap_record_t *recs = calloc(n, sizeof(*recs));
+        if (recs && esp_wifi_scan_get_ap_records(&n, recs) == ESP_OK) {
+            for (int i = 0; i < n; i++) {
+                const char *ssid = (const char *)recs[i].ssid;
+                if (ssid[0] == '\0') {
+                    continue;
+                }
+                int dup = -1;
+                for (int j = 0; j < count; j++) {
+                    if (strcmp(results[j].ssid, ssid) == 0) {
+                        dup = j;
+                    }
+                }
+                if (dup >= 0) {  // same SSID from several access points: keep the strongest
+                    if (recs[i].rssi > results[dup].rssi) {
+                        results[dup].rssi = recs[i].rssi;
+                    }
+                    continue;
+                }
+                if (count < NET_SCAN_MAX) {
+                    strlcpy(results[count].ssid, ssid, sizeof(results[count].ssid));
+                    results[count].rssi = recs[i].rssi;
+                    results[count].secure = recs[i].authmode != WIFI_AUTH_OPEN;
+                    count++;
+                }
+            }
+            qsort(results, count, sizeof(results[0]), cmp_rssi);
+        } else {
+            err = ESP_FAIL;
+        }
+        free(recs);
+    }
+
+    portENTER_CRITICAL(&s_lock);
+    memcpy(s_scan_results, results, sizeof(results[0]) * count);
+    s_scan_count = count;
+    s_scan_state = err == ESP_OK ? NET_SCAN_DONE : NET_SCAN_FAILED;
+    portEXIT_CRITICAL(&s_lock);
+    ESP_LOGI(TAG, "scan %s: %d networks", err == ESP_OK ? "done" : "failed", count);
+
+    s_scanning = false;
+    if (is_configured() && net_get_status().state != NET_STATE_CONNECTED) {
+        esp_wifi_connect();
+    }
+    vTaskDelete(NULL);
+}
+
+esp_err_t net_scan_start(void)
+{
+    if (s_retry_timer == NULL) {
+        return ESP_ERR_INVALID_STATE;  // Wi-Fi not started
+    }
+    portENTER_CRITICAL(&s_lock);
+    if (s_scanning) {
+        portEXIT_CRITICAL(&s_lock);
+        return ESP_OK;
+    }
+    s_scanning = true;
+    s_scan_state = NET_SCAN_RUNNING;
+    portEXIT_CRITICAL(&s_lock);
+
+    if (xTaskCreate(scan_task, "wifi_scan", 4096, NULL, 5, NULL) != pdPASS) {
+        s_scanning = false;
+        s_scan_state = NET_SCAN_FAILED;
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
+net_scan_state_t net_scan_get(net_ap_t *out, int max, int *count)
+{
+    portENTER_CRITICAL(&s_lock);
+    const net_scan_state_t st = s_scan_state;
+    int n = 0;
+    if (st == NET_SCAN_DONE && out) {
+        n = s_scan_count < max ? s_scan_count : max;
+        memcpy(out, s_scan_results, sizeof(out[0]) * n);
+    }
+    portEXIT_CRITICAL(&s_lock);
+    if (count) {
+        *count = n;
+    }
+    return st;
+}
+
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
+
 esp_err_t net_start(void)
 {
     setenv("TZ", CONFIG_INTERCOM_TZ, 1);
     tzset();
 
-    if (strlen(CONFIG_INTERCOM_WIFI_SSID) == 0) {
-        ESP_LOGE(TAG, "no Wi-Fi SSID configured (idf.py menuconfig -> esp-intercom)");
-        set_status(NET_STATE_UNCONFIGURED, 0);
-        return ESP_OK;  // keep running offline; the UI shows the state
-    }
+    char ssid[33], pass[65];
+    load_credentials(ssid, sizeof(ssid), pass, sizeof(pass));
+    portENTER_CRITICAL(&s_lock);
+    strlcpy(s_ssid, ssid, sizeof(s_ssid));
+    portEXIT_CRITICAL(&s_lock);
 
     ESP_RETURN_ON_ERROR(esp_netif_init(), TAG, "netif init");
     ESP_RETURN_ON_ERROR(esp_event_loop_create_default(), TAG, "event loop");
@@ -97,15 +354,15 @@ esp_err_t net_start(void)
     ESP_RETURN_ON_ERROR(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL), TAG, "wifi evt");
     ESP_RETURN_ON_ERROR(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL), TAG, "ip evt");
 
-    wifi_config_t wc = { 0 };
-    strlcpy((char *)wc.sta.ssid, CONFIG_INTERCOM_WIFI_SSID, sizeof(wc.sta.ssid));
-    strlcpy((char *)wc.sta.password, CONFIG_INTERCOM_WIFI_PASSWORD, sizeof(wc.sta.password));
-    wc.sta.threshold.authmode = strlen(CONFIG_INTERCOM_WIFI_PASSWORD) ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
-    wc.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
-
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "set mode");
-    ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &wc), TAG, "set config");
-    set_status(NET_STATE_CONNECTING, 0);
+    if (ssid[0]) {
+        ESP_RETURN_ON_ERROR(apply_config(ssid, pass), TAG, "set config");
+        set_status(NET_STATE_CONNECTING, 0);
+        ESP_LOGI(TAG, "connecting to \"%s\"", ssid);
+    } else {
+        set_status(NET_STATE_UNCONFIGURED, 0);
+        ESP_LOGW(TAG, "no Wi-Fi configured: use the settings screen");
+    }
     ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "wifi start");
 
     esp_sntp_config_t sntp_cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG(CONFIG_INTERCOM_NTP_SERVER);

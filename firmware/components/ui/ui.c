@@ -8,6 +8,7 @@
 #include "net.h"
 #include "transit.h"
 #include "ui.h"
+#include "ui_internal.h"
 
 // Montserrat Medium (SIL OFL 1.1, see fonts/OFL.txt), rendered at runtime with
 // LVGL's TinyTTF so German characters (ä ö ü ß) work at any size.
@@ -17,18 +18,6 @@ extern const uint8_t font_ttf_end[] asm("_binary_Montserrat_Medium_ttf_end");
 #define MAX_ROWS        8
 #define FLIP_REVERT_S   30      // flipped rows return to the default direction
 #define STALE_AFTER_S   300     // data older than this is greyed out
-
-#define COLOR_BG        0x0f1419
-#define COLOR_ROW       0x1a2028
-#define COLOR_ROW_PRESS 0x26303b
-#define COLOR_TEXT      0xf2f2f2
-#define COLOR_MUTED     0x8a939c
-#define COLOR_FLIPPED   0xf5b942
-#define COLOR_REALTIME  0x3dbe6e
-
-typedef struct {
-    lv_font_t *clock, *date, *badge, *label, *minutes, *small;
-} fonts_t;
 
 typedef struct {
     lv_obj_t *row;
@@ -42,7 +31,7 @@ typedef struct {
     int64_t   flipped_at;   // monotonic seconds when flipped
 } row_ui_t;
 
-static fonts_t s_font;
+ui_fonts_t g_ui_font;
 static row_ui_t s_rows[MAX_ROWS];
 static size_t s_row_count;
 static lv_obj_t *s_time;
@@ -118,7 +107,7 @@ static void build_row(lv_obj_t *parent, size_t i)
     lv_obj_set_style_pad_all(badge, 0, 0);
     lv_obj_set_style_bg_color(badge, lv_color_hex(cfg->badge_bg), 0);
     lv_obj_t *badge_lbl = lv_label_create(badge);
-    lv_obj_set_style_text_font(badge_lbl, s_font.badge, 0);
+    lv_obj_set_style_text_font(badge_lbl, g_ui_font.badge, 0);
     lv_obj_set_style_text_color(badge_lbl, lv_color_hex(cfg->badge_fg), 0);
     lv_label_set_text(badge_lbl, cfg->badge);
     lv_obj_center(badge_lbl);
@@ -126,7 +115,7 @@ static void build_row(lv_obj_t *parent, size_t i)
     // Direction.
     r->label = lv_label_create(r->row);
     lv_obj_set_flex_grow(r->label, 1);
-    lv_obj_set_style_text_font(r->label, s_font.label, 0);
+    lv_obj_set_style_text_font(r->label, g_ui_font.label, 0);
     lv_label_set_long_mode(r->label, LV_LABEL_LONG_MODE_DOTS);
 
     // Next departures: number with a real-time icon above it.
@@ -146,17 +135,17 @@ static void build_row(lv_obj_t *parent, size_t i)
         lv_obj_align(r->rt_icon[k], LV_ALIGN_TOP_LEFT, 0, 8);
 
         r->min_lbl[k] = lv_label_create(box);
-        lv_obj_set_style_text_font(r->min_lbl[k], s_font.minutes, 0);
+        lv_obj_set_style_text_font(r->min_lbl[k], g_ui_font.minutes, 0);
         lv_obj_align(r->min_lbl[k], LV_ALIGN_BOTTOM_RIGHT, 0, -14);
     }
 
     r->empty = lv_label_create(r->row);
-    lv_obj_set_style_text_font(r->empty, s_font.small, 0);
+    lv_obj_set_style_text_font(r->empty, g_ui_font.small, 0);
     lv_obj_set_style_text_color(r->empty, lv_color_hex(COLOR_MUTED), 0);
     lv_label_set_text(r->empty, "keine Abfahrten");
 
     r->unit = lv_label_create(r->row);
-    lv_obj_set_style_text_font(r->unit, s_font.small, 0);
+    lv_obj_set_style_text_font(r->unit, g_ui_font.small, 0);
     lv_obj_set_style_text_color(r->unit, lv_color_hex(COLOR_MUTED), 0);
     lv_label_set_text(r->unit, "min");
 
@@ -210,10 +199,12 @@ static void update_status(const transit_status_t *st, int64_t now, bool have_tim
     const net_status_t ns = net_get_status();
     switch (ns.state) {
     case NET_STATE_UNCONFIGURED:
-        snprintf(buf, sizeof(buf), "WLAN nicht konfiguriert");
+        snprintf(buf, sizeof(buf), "Kein WLAN eingerichtet: Zahnrad oben rechts antippen");
         break;
     case NET_STATE_CONNECTING:
-        snprintf(buf, sizeof(buf), "WLAN verbindet …");
+        snprintf(buf, sizeof(buf), net_reason_is_auth_failure(ns.last_reason) && ns.failed_attempts > 0
+                                       ? "WLAN-Verbindung fehlgeschlagen: Passwort in den Einstellungen prüfen"
+                                       : "WLAN verbindet …");
         break;
     case NET_STATE_CONNECTED:
     default: {
@@ -267,16 +258,23 @@ static void refresh_cb(lv_timer_t *t)
 
 // --------------------------------------------------------------------------
 
+static void on_settings_clicked(lv_event_t *e)
+{
+    ui_settings_open();
+}
+
 void ui_init(void)
 {
     bsp_display_lock(-1);
 
-    s_font.clock = ttf(150);
-    s_font.date = ttf(34);
-    s_font.badge = ttf(44);
-    s_font.label = ttf(34);
-    s_font.minutes = ttf(48);
-    s_font.small = ttf(24);
+    g_ui_font.clock = ttf(150);
+    g_ui_font.date = ttf(34);
+    g_ui_font.badge = ttf(44);
+    g_ui_font.label = ttf(34);
+    g_ui_font.minutes = ttf(48);
+    g_ui_font.small = ttf(24);
+    g_ui_font.title = ttf(40);
+    g_ui_font.body = ttf(30);
 
     lv_obj_t *scr = lv_screen_active();
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
@@ -284,16 +282,16 @@ void ui_init(void)
     lv_obj_set_style_text_color(scr, lv_color_hex(COLOR_TEXT), 0);
 
     s_time = lv_label_create(scr);
-    lv_obj_set_style_text_font(s_time, s_font.clock, 0);
+    lv_obj_set_style_text_font(s_time, g_ui_font.clock, 0);
     lv_obj_align(s_time, LV_ALIGN_TOP_MID, 0, 30);
 
     s_date = lv_label_create(scr);
-    lv_obj_set_style_text_font(s_date, s_font.date, 0);
+    lv_obj_set_style_text_font(s_date, g_ui_font.date, 0);
     lv_obj_set_style_text_color(s_date, lv_color_hex(COLOR_MUTED), 0);
     lv_obj_align(s_date, LV_ALIGN_TOP_MID, 0, 210);
 
     lv_obj_t *title = lv_label_create(scr);
-    lv_obj_set_style_text_font(title, s_font.small, 0);
+    lv_obj_set_style_text_font(title, g_ui_font.small, 0);
     lv_obj_set_style_text_color(title, lv_color_hex(COLOR_MUTED), 0);
     lv_label_set_text(title, "PRATERSTERN");
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 32, 290);
@@ -316,15 +314,25 @@ void ui_init(void)
     s_status = lv_label_create(scr);
     lv_obj_set_width(s_status, 720 - 64);
     lv_label_set_long_mode(s_status, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_font(s_status, s_font.small, 0);
+    lv_obj_set_style_text_font(s_status, g_ui_font.small, 0);
     lv_obj_set_style_text_color(s_status, lv_color_hex(COLOR_MUTED), 0);
-    lv_obj_align(s_status, LV_ALIGN_BOTTOM_LEFT, 32, -56);
+    lv_obj_align(s_status, LV_ALIGN_BOTTOM_LEFT, 32, -28);
 
-    lv_obj_t *attrib = lv_label_create(scr);
-    lv_obj_set_style_text_font(attrib, &lv_font_montserrat_16, 0);
-    lv_obj_set_style_text_color(attrib, lv_color_hex(0x5c656e), 0);
-    lv_label_set_text(attrib, "Daten: Wiener Linien (CC BY 4.0), OEBB. Zeile antippen = Gegenrichtung");
-    lv_obj_align(attrib, LV_ALIGN_BOTTOM_LEFT, 32, -24);
+    // Settings (gear) button, top right.
+    lv_obj_t *gear = lv_button_create(scr);
+    lv_obj_set_size(gear, 104, 104);
+    lv_obj_align(gear, LV_ALIGN_TOP_RIGHT, -12, 20);
+    lv_obj_set_style_bg_opa(gear, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_color(gear, lv_color_hex(COLOR_ROW_PRESS), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(gear, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_set_style_shadow_width(gear, 0, 0);
+    lv_obj_set_style_radius(gear, 52, 0);
+    lv_obj_add_event_cb(gear, on_settings_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *gear_icon = lv_label_create(gear);
+    lv_obj_set_style_text_font(gear_icon, &lv_font_montserrat_48, 0);
+    lv_obj_set_style_text_color(gear_icon, lv_color_hex(COLOR_MUTED), 0);
+    lv_label_set_text(gear_icon, LV_SYMBOL_SETTINGS);
+    lv_obj_center(gear_icon);
 
     refresh_cb(NULL);
     lv_timer_create(refresh_cb, 1000, NULL);
