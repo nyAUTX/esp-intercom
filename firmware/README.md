@@ -61,7 +61,7 @@ Configured in `components/transit/src/board_config.c`:
 
 - Stop: Praterstern.
 - Rows: U2, U1, O (Wiener Linien), S-Bahn (ÖBB).
-- Each row has a default direction and an opposite one; tapping a row shows the opposite for 30 s.
+- Each row has a default direction and an opposite one; tapping a row switches direction for 30 min (or until tapped again).
 - Holding a row opens an overview of the next 7 departures (line + destination).
 - Departures less than 5 minutes away are hidden.
 

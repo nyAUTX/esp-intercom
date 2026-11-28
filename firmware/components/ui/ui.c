@@ -20,7 +20,7 @@ extern const uint8_t font_ttf_end[] asm("_binary_Montserrat_Medium_ttf_end");
 extern const lv_image_dsc_t img_sbahn_80;  // img_sbahn_80.c, generated from assets/S-Bahn_Austria.svg
 
 #define MAX_ROWS        8
-#define FLIP_REVERT_S   30      // flipped rows return to the default direction
+#define MANUAL_DIR_S    (30 * 60)  // a direction chosen by tapping is kept this long
 #define STALE_AFTER_S   300     // data older than this is greyed out
 
 typedef struct {
@@ -31,9 +31,9 @@ typedef struct {
     lv_obj_t *rt_icon[BOARD_SHOW_DEPS];
     lv_obj_t *empty;
     int       base;         // default direction right now: 0, or 1 while direction 0 has no departures
-    bool      flipped;      // user tapped: show the other direction (for FLIP_REVERT_S)
-    int64_t   flipped_at;   // monotonic seconds when flipped
-    int       dir;          // direction currently shown (base, or the other one when flipped)
+    int       manual_dir;   // direction chosen by tapping, -1 = none (follow base)
+    int64_t   manual_at;    // monotonic seconds of the tap; manual choice expires after MANUAL_DIR_S
+    int       dir;          // direction currently shown
 } row_ui_t;
 
 ui_fonts_t g_ui_font;
@@ -77,11 +77,11 @@ static int64_t mono_s(void)
 // Departure rows
 // --------------------------------------------------------------------------
 
-// Show base direction, or the other one while flipped; update the label on change.
+// Show the manually chosen direction if any, else the automatic default.
 static void row_apply_dir(size_t i, bool force)
 {
     row_ui_t *r = &s_rows[i];
-    const int dir = r->flipped ? 1 - r->base : r->base;
+    const int dir = r->manual_dir >= 0 ? r->manual_dir : r->base;
     if (dir != r->dir || force) {
         r->dir = dir;
         lv_label_set_text(r->label, g_board_rows[i].dir[dir].label);
@@ -92,8 +92,10 @@ static void on_row_clicked(lv_event_t *e)
 {
     const size_t i = (size_t)(uintptr_t)lv_event_get_user_data(e);
     row_ui_t *r = &s_rows[i];
-    r->flipped = !r->flipped;
-    r->flipped_at = mono_s();
+    // Store the chosen direction itself (not "flipped"), so it stays put even if the
+    // automatic default changes meanwhile. Tapping again switches back.
+    r->manual_dir = 1 - r->dir;
+    r->manual_at = mono_s();
     row_apply_dir(i, false);
 }
 
@@ -161,7 +163,9 @@ static void overview_update(int64_t now, bool have_time)
     }
     const board_row_cfg_t *cfg = &g_board_rows[s_ov_row];
     const board_dep_t *deps[BOARD_DETAIL_DEPS];
-    const int n = have_time ? board_next_deps(&s_snapshot[s_ov_row].dir[s_ov_dir], now, g_board_min_minutes,
+    // The overview lists everything still to come (min 0); the ones that can't be
+    // reached on foot any more are shown with grey minutes.
+    const int n = have_time ? board_next_deps(&s_snapshot[s_ov_row].dir[s_ov_dir], now, 0,
                                               deps, BOARD_DETAIL_DEPS)
                             : 0;
     for (int k = 0; k < BOARD_DETAIL_DEPS; k++) {
@@ -172,7 +176,10 @@ static void overview_update(int64_t now, bool have_time)
         lv_obj_remove_flag(s_ov_item[k], LV_OBJ_FLAG_HIDDEN);
         lv_label_set_text(s_ov_line[k], deps[k]->line[0] ? deps[k]->line : cfg->badge);
         lv_label_set_text(s_ov_dest[k], deps[k]->dest);
-        lv_label_set_text_fmt(s_ov_min[k], "%d", (int)((deps[k]->when - now) / 60));
+        const int mins = (int)((deps[k]->when - now) / 60);
+        lv_label_set_text_fmt(s_ov_min[k], "%d", mins);
+        lv_obj_set_style_text_color(s_ov_min[k],
+                                    lv_color_hex(mins < g_board_min_minutes ? COLOR_MUTED : COLOR_TEXT), 0);
         if (deps[k]->realtime) {
             lv_obj_remove_flag(s_ov_rt[k], LV_OBJ_FLAG_HIDDEN);
         } else {
@@ -213,8 +220,8 @@ static void overview_open(size_t i)
     lv_obj_set_style_border_width(s_ov, 0, 0);
     lv_obj_set_style_radius(s_ov, 0, 0);
     lv_obj_set_style_pad_all(s_ov, 0, 0);
-    // The top layer does not inherit the home screen's text colour: set it here,
-    // otherwise labels render in the theme's dark default (invisible on dark).
+    // Note: the default theme gives every container its own (dark) text colour, so
+    // inheritance from here stops at the panel - each label sets its colour itself.
     lv_obj_set_style_text_color(s_ov, lv_color_hex(COLOR_TEXT), 0);
     lv_obj_add_event_cb(s_ov, on_overview_clicked, LV_EVENT_CLICKED, NULL);
 
@@ -240,6 +247,7 @@ static void overview_open(size_t i)
     lv_obj_set_flex_grow(title, 1);
     lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_font(title, g_ui_font.title, 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(COLOR_TEXT), 0);
     lv_label_set_text_fmt(title, "Richtung %s", cfg->dir[s_ov_dir].label);
 
     // Departure lines: [S3]  Hollabrunn ........ (rt) 12
@@ -267,6 +275,7 @@ static void overview_open(size_t i)
         lv_obj_set_flex_grow(s_ov_dest[k], 1);
         lv_label_set_long_mode(s_ov_dest[k], LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_style_text_font(s_ov_dest[k], g_ui_font.body, 0);
+        lv_obj_set_style_text_color(s_ov_dest[k], lv_color_hex(COLOR_TEXT), 0);
 
         s_ov_rt[k] = lv_label_create(item);
         lv_obj_set_style_text_font(s_ov_rt[k], &lv_font_montserrat_16, 0);
@@ -277,6 +286,7 @@ static void overview_open(size_t i)
         lv_obj_set_width(s_ov_min[k], 72);
         lv_obj_set_style_text_align(s_ov_min[k], LV_TEXT_ALIGN_RIGHT, 0);
         lv_obj_set_style_text_font(s_ov_min[k], g_ui_font.label, 0);
+        lv_obj_set_style_text_color(s_ov_min[k], lv_color_hex(COLOR_TEXT), 0);
     }
 
     s_ov_empty = lv_label_create(panel);
@@ -356,7 +366,7 @@ static void build_row(lv_obj_t *parent, size_t i)
 
     lv_obj_set_style_text_color(r->label, lv_color_hex(COLOR_TEXT), 0);
     r->base = 0;
-    r->flipped = false;
+    r->manual_dir = -1;
     row_apply_dir(i, true);
 }
 
@@ -374,8 +384,8 @@ static void update_row(size_t i, const board_row_data_t *data, int64_t now, bool
         const bool has1 = board_next(&data->dir[1], now, g_board_min_minutes, mins, rt, 1) > 0;
         r->base = (!has0 && has1) ? 1 : 0;
     }
-    if (r->flipped && mono_s() - r->flipped_at >= FLIP_REVERT_S) {
-        r->flipped = false;  // a tap shows the other direction for FLIP_REVERT_S seconds
+    if (r->manual_dir >= 0 && mono_s() - r->manual_at >= MANUAL_DIR_S) {
+        r->manual_dir = -1;  // back to the automatic default after 30 minutes
     }
     row_apply_dir(i, false);
 

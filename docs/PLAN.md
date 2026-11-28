@@ -242,7 +242,7 @@ typedef struct {
 
 ### 2.4 Board configuration: Praterstern (implemented in `firmware/components/transit/src/board_config.c`)
 
-One row per line. The row shows the default direction; tapping it shows the opposite direction for 30 s. Each row shows the next 3 departures that are **≥ 5 min** away (closer ones can't be reached on foot). Format: `[U2] Karlsplatz   6  10  14  min`, with the badge in the line colour.
+One row per line. The row shows the default direction; tapping it switches to the other direction for 30 minutes or until tapped again. Each row shows the next 3 departures that are **≥ 5 min** away (closer ones can't be reached on foot). Format: `[U2] Karlsplatz   6  10  14  min`, with the badge in the line colour.
 
 | Row | Source | Default direction | Opposite (tap) |
 |---|---|---|---|
@@ -254,7 +254,7 @@ One row per line. The row shows the default direction; tapping it shows the oppo
 - Directions are matched by **stop / platform** (WL RBL) or **direction filter** (ÖBB `dirInput`), never by end stop. Short-turn trains therefore stay in the right row.
 - ÖBB returns WL lines too. Only products starting with `S ` are used for the S row (REX excluded).
 - **S-Bahn Stammstrecke closure:** Praterstern – Hauptbahnhof is closed from 2026-09-07 until end of October 2027. While a row's default direction has no reachable departures but the opposite has, the row shows the opposite by default (S-Bahn: Floridsdorf instead of Rennweg). A tap switches to the empty direction. It switches back automatically as soon as the default direction has departures again.
-- **Press and hold** a row: overlay with the next 7 departures (line, e.g. S3, and the actual per-train destination, e.g. U1 Oberlaa / Alaudagasse) in the direction currently shown.
+- **Press and hold** a row: overlay with the next 7 departures (line, e.g. S3, and the actual per-train destination, e.g. U1 Oberlaa / Alaudagasse) in the direction currently shown, including ones under 5 min (grey).
 - The S-Bahn row uses the S-Bahn logo (`firmware/components/ui/assets/S-Bahn_Austria.svg`, rasterised by `firmware/tools/svg_to_lvgl.py`).
 - Fonts: Montserrat Medium (OFL), embedded as TTF and rendered with LVGL TinyTTF, so ä/ö/ü/ß render at every size.
 
