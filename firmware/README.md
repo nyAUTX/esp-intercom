@@ -60,10 +60,13 @@ C:\cygwin64\bin\sh.exe -lc "cd /cygdrive/d/GIT/esp-intercom/firmware && sh test/
 Configured in `components/transit/src/board_config.c`:
 
 - Stop: Praterstern.
-- Rows: U2, U1, O (Wiener Linien), S-Bahn (ÖBB).
-- Each row has a default direction and an opposite one; tapping a row switches direction for 30 min (or until tapped again).
-- Holding a row opens an overview of the next 7 departures (line + destination).
-- Departures less than 5 minutes away are hidden.
+- Rows: U2, U1, O (Wiener Linien), S-Bahn + REX (ÖBB).
+- Each row has a default direction and an opposite one; tapping a row switches direction for 30 min (or until tapped again). If the default direction has no departures, the other one is shown until it does.
+- Row text: Wiener Linien rows show the next train's destination, in yellow if it ends before the terminus. The S-Bahn shows "Meidling" / "Floridsdorf"; airport trains (S7, REX 7) get an aeroplane icon.
+- Under each time: line = accessible vehicle, dot = not (`foldingRamp` for U-Bahn, `barrierFree` otherwise). Not shown for tram O or ÖBB. Green icon = live time; `*` (alternating) = departing now.
+- Holding a row opens an overview of the next 12 departures with destination (S-Bahn/REX also with the line), including ones under 5 min (grey).
+- On the home screen, departures less than 5 minutes away are hidden.
+- Hold the clock/date line to open the settings (Wi-Fi).
 
 ## Pin map (Fermax interface)
 

@@ -9,7 +9,7 @@
 #define BOARD_DIRS       2   // [0] = default direction, [1] = opposite (shown after a tap)
 #define BOARD_MAX_DEPS   16  // departures kept per direction
 #define BOARD_SHOW_DEPS  3   // departures shown per row
-#define BOARD_DETAIL_DEPS 7  // departures shown in the long-press overview
+#define BOARD_DETAIL_DEPS 12 // departures shown in the long-press overview
 #define BOARD_LINE_LEN   8
 #define BOARD_DEST_LEN   40
 
@@ -19,7 +19,10 @@ typedef enum {
 } transit_src_t;
 
 typedef struct {
-    const char *label;      // direction text in the UI, e.g. "Karlsplatz"
+    const char *label;      // direction text in the UI, e.g. "Karlsplatz" (also the fallback)
+    const char *dest_label_lines;  // row text = destination of the next departure:
+                                   //   NULL = never (fixed label), "*" = always,
+                                   //   else only for these line prefixes ("S7|REX7")
     int         wl_rbl;     // WL: stop ID (RBL) serving this direction
     const char *oebb_via;   // ÖBB: dirInput station ID that defines this direction
 } board_dir_cfg_t;
@@ -30,7 +33,11 @@ typedef struct {
     uint32_t        badge_bg;    // 0xRRGGBB
     uint32_t        badge_fg;
     transit_src_t   src;
-    const char     *line_match;  // WL: exact line name; ÖBB: product prefix (e.g. "S ")
+    const char     *line_match;  // WL: exact line name; ÖBB: product prefixes, '|'-separated ("S |REX ")
+    const char     *airport_lines;  // lines that go to the airport ("S7|REX7"): aeroplane icon
+    bool            hide_access;    // don't show the accessibility line/dot under the times
+    const char     *row_prefix;  // only lines starting with this in the row's 3 times (NULL = all);
+                                 // the long-press overview always shows everything
     board_dir_cfg_t dir[BOARD_DIRS];
 } board_row_cfg_t;
 
@@ -39,6 +46,7 @@ typedef struct {
     bool    realtime;
     char    line[BOARD_LINE_LEN];   // e.g. "S3", "U1"
     char    dest[BOARD_DEST_LEN];   // destination, UTF-8
+    int8_t  barrier_free;           // 1 = low-floor / barrier-free, 0 = not, -1 = unknown (ÖBB)
 } board_dep_t;
 
 typedef struct {
@@ -58,8 +66,12 @@ extern const int             g_board_min_minutes;    // hide departures sooner t
 
 void board_dir_clear(board_dir_data_t *d);
 
-/** Insert a departure keeping the list sorted; drops the latest when full. line/dest may be NULL. */
-void board_dir_add(board_dir_data_t *d, int64_t when, bool realtime, const char *line, const char *dest);
+/**
+ * Insert a departure keeping the list sorted; drops the latest when full.
+ * line/dest may be NULL; barrier_free: 1 yes, 0 no, -1 unknown.
+ */
+void board_dir_add(board_dir_data_t *d, int64_t when, bool realtime, const char *line, const char *dest,
+                   int barrier_free);
 
 /**
  * Next departures that are at least min_minutes away from now.
@@ -75,6 +87,16 @@ int board_next(const board_dir_data_t *d, int64_t now, int min_minutes,
  */
 int board_next_deps(const board_dir_data_t *d, int64_t now, int min_minutes,
                     const board_dep_t *out[], int max_out);
+
+/** Like board_next_deps, but only departures whose line starts with prefix (NULL/"" = all). */
+int board_next_deps_prefix(const board_dir_data_t *d, int64_t now, int min_minutes, const char *prefix,
+                           const board_dep_t *out[], int max_out);
+
+/** True if the departure goes to the airport: line in airport_lines or destination "Flughafen". */
+bool board_dep_to_airport(const board_dep_t *d, const char *airport_lines);
+
+/** True if product starts with one of the '|'-separated prefixes in list (e.g. "S |REX "). */
+bool board_product_matches(const char *product, const char *list);
 
 /** Normalise an ÖBB product name for display: "S 3" -> "S3", "REX 2" -> "REX2". */
 void board_short_line(const char *product, char *out, size_t out_size);

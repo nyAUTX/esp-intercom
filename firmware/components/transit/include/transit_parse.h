@@ -5,9 +5,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/** Called once per departure found in a Wiener Linien monitor response. */
+/**
+ * Called once per departure found in a Wiener Linien monitor response.
+ * barrier_free: 1 low-floor vehicle, 0 not, -1 not reported.
+ */
 typedef void (*wl_dep_cb_t)(void *ctx, int rbl, const char *line, const char *towards,
-                            int64_t when, bool realtime);
+                            int64_t when, bool realtime, int barrier_free);
 
 /**
  * Parse a Wiener Linien /ogd_realtime/monitor response.

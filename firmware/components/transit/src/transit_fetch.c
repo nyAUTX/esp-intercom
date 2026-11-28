@@ -113,7 +113,8 @@ static bool http_get(const char *url, http_buf_t *body)
 // Wiener Linien
 // --------------------------------------------------------------------------
 
-static void wl_on_dep(void *ctx, int rbl, const char *line, const char *towards, int64_t when, bool realtime)
+static void wl_on_dep(void *ctx, int rbl, const char *line, const char *towards, int64_t when, bool realtime,
+                      int barrier_free)
 {
     for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
         const board_row_cfg_t *cfg = &g_board_rows[r];
@@ -122,7 +123,7 @@ static void wl_on_dep(void *ctx, int rbl, const char *line, const char *towards,
         }
         for (int d = 0; d < BOARD_DIRS; d++) {
             if (cfg->dir[d].wl_rbl == rbl) {
-                board_dir_add(&s_tmp[r].dir[d], when, realtime, line, towards);
+                board_dir_add(&s_tmp[r].dir[d], when, realtime, line, towards, barrier_free);
             }
         }
     }
@@ -184,14 +185,14 @@ static void oebb_on_dep(void *ctx, const char *product, const char *dest, int64_
     const oebb_ctx_t *c = ctx;
     for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
         const board_row_cfg_t *cfg = &g_board_rows[r];
-        if (cfg->src != TRANSIT_SRC_OEBB || strncmp(product, cfg->line_match, strlen(cfg->line_match)) != 0) {
+        if (cfg->src != TRANSIT_SRC_OEBB || !board_product_matches(product, cfg->line_match)) {
             continue;
         }
         for (int d = 0; d < BOARD_DIRS; d++) {
             if (cfg->dir[d].oebb_via && strcmp(cfg->dir[d].oebb_via, c->via) == 0) {
                 char line[BOARD_LINE_LEN];
                 board_short_line(product, line, sizeof(line));
-                board_dir_add(&s_tmp[r].dir[d], when, realtime, line, dest);
+                board_dir_add(&s_tmp[r].dir[d], when, realtime, line, dest, -1);  // ÖBB: no low-floor info
             }
         }
     }

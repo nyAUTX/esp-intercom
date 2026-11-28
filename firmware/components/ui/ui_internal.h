@@ -12,6 +12,7 @@
 #define COLOR_REALTIME  0x3dbe6e
 #define COLOR_ACCENT    0x2f7de1
 #define COLOR_ERROR     0xe5534b
+#define COLOR_OEBB_RED  0xe2002a
 
 typedef struct {
     lv_font_t *clock, *date, *badge, *label, *minutes, *small, *title, *body;

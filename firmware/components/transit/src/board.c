@@ -16,7 +16,8 @@ static void copy_str(char *dst, size_t size, const char *src)
     dst[size - 1] = '\0';
 }
 
-void board_dir_add(board_dir_data_t *d, int64_t when, bool realtime, const char *line, const char *dest)
+void board_dir_add(board_dir_data_t *d, int64_t when, bool realtime, const char *line, const char *dest,
+                   int barrier_free)
 {
     int pos = d->count;
     while (pos > 0 && d->deps[pos - 1].when > when) {
@@ -31,6 +32,7 @@ void board_dir_add(board_dir_data_t *d, int64_t when, bool realtime, const char 
     d->deps[pos].realtime = realtime;
     copy_str(d->deps[pos].line, sizeof(d->deps[pos].line), line);
     copy_str(d->deps[pos].dest, sizeof(d->deps[pos].dest), dest);
+    d->deps[pos].barrier_free = (int8_t)(barrier_free > 0 ? 1 : (barrier_free == 0 ? 0 : -1));
     if (d->count < BOARD_MAX_DEPS) {
         d->count++;
     }
@@ -52,16 +54,46 @@ int board_next(const board_dir_data_t *d, int64_t now, int min_minutes,
     return n;
 }
 
+int board_next_deps_prefix(const board_dir_data_t *d, int64_t now, int min_minutes, const char *prefix,
+                           const board_dep_t *out[], int max_out)
+{
+    const size_t plen = prefix ? strlen(prefix) : 0;
+    int n = 0;
+    for (int i = 0; i < d->count && n < max_out; i++) {
+        if (d->deps[i].when - now < (int64_t)min_minutes * 60) {
+            continue;
+        }
+        if (plen && strncmp(d->deps[i].line, prefix, plen) != 0) {
+            continue;
+        }
+        out[n++] = &d->deps[i];
+    }
+    return n;
+}
+
 int board_next_deps(const board_dir_data_t *d, int64_t now, int min_minutes,
                     const board_dep_t *out[], int max_out)
 {
-    int n = 0;
-    for (int i = 0; i < d->count && n < max_out; i++) {
-        if (d->deps[i].when - now >= (int64_t)min_minutes * 60) {
-            out[n++] = &d->deps[i];
+    return board_next_deps_prefix(d, now, min_minutes, NULL, out, max_out);
+}
+
+bool board_dep_to_airport(const board_dep_t *d, const char *airport_lines)
+{
+    return (airport_lines && board_product_matches(d->line, airport_lines)) || strstr(d->dest, "Flughafen") != NULL;
+}
+
+bool board_product_matches(const char *product, const char *list)
+{
+    const char *p = list;
+    while (p && *p) {
+        const char *bar = strchr(p, '|');
+        const size_t len = bar ? (size_t)(bar - p) : strlen(p);
+        if (len && strncmp(product, p, len) == 0) {
+            return true;
         }
+        p = bar ? bar + 1 : NULL;
     }
-    return n;
+    return false;
 }
 
 void board_short_line(const char *product, char *out, size_t out_size)

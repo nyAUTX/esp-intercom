@@ -44,6 +44,7 @@ int wl_parse_monitor(const char *json, size_t len, wl_dep_cb_t cb, void *ctx)
         cJSON_ArrayForEach(line, lines) {
             const cJSON *name = cJSON_GetObjectItemCaseSensitive(line, "name");
             const cJSON *line_towards = cJSON_GetObjectItemCaseSensitive(line, "towards");
+            const cJSON *line_bf = cJSON_GetObjectItemCaseSensitive(line, "barrierFree");
             const cJSON *deps = PATH(line, "departures", "departure");
             if (!cJSON_IsString(name) || !cJSON_IsArray(deps)) {
                 continue;
@@ -65,7 +66,18 @@ int wl_parse_monitor(const char *json, size_t len, wl_dep_cb_t cb, void *ctx)
                 const char *towards = cJSON_IsString(vt)             ? vt->valuestring
                                       : cJSON_IsString(line_towards) ? line_towards->valuestring
                                                                      : "";
-                cb(ctx, rbl->valueint, name->valuestring, towards, when, realtime);
+                // Accessible vehicle, as WienMobil shows it (line = yes, dot = no):
+                // - U-Bahn: "barrierFree" is true for every train; "foldingRamp" tells the
+                //   modern trains (true) from the old ones (false) -> use it when present.
+                // - Trams/buses: no "foldingRamp"; "barrierFree" is the low-floor flag.
+                // Fallback: the line's barrierFree flag.
+                const cJSON *vfr = PATH(dep, "vehicle", "foldingRamp");
+                const cJSON *vbf = PATH(dep, "vehicle", "barrierFree");
+                const int barrier_free = cJSON_IsBool(vfr)       ? cJSON_IsTrue(vfr)
+                                         : cJSON_IsBool(vbf)     ? cJSON_IsTrue(vbf)
+                                         : cJSON_IsBool(line_bf) ? cJSON_IsTrue(line_bf)
+                                                                 : -1;
+                cb(ctx, rbl->valueint, name->valuestring, towards, when, realtime, barrier_free);
                 count++;
             }
         }

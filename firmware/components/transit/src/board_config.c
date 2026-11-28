@@ -17,31 +17,37 @@ const board_row_cfg_t g_board_rows[] = {
         .badge = "U2", .badge_bg = 0xA762A3, .badge_fg = 0xFFFFFF,
         .src = TRANSIT_SRC_WL, .line_match = "U2",
         .dir = {
-            { .label = "Karlsplatz",  .wl_rbl = 4260 },
-            { .label = "Seestadt",    .wl_rbl = 4263 },
+            { .label = "Karlsplatz",  .wl_rbl = 4260, .dest_label_lines = "*" },
+            { .label = "Seestadt",    .wl_rbl = 4263, .dest_label_lines = "*" },
         },
     },
     {
         .badge = "U1", .badge_bg = 0xE20210, .badge_fg = 0xFFFFFF,
         .src = TRANSIT_SRC_WL, .line_match = "U1",
         .dir = {
-            { .label = "Oberlaa",     .wl_rbl = 4112 },
-            { .label = "Leopoldau",   .wl_rbl = 4117 },
+            { .label = "Oberlaa",     .wl_rbl = 4112, .dest_label_lines = "*" },
+            { .label = "Leopoldau",   .wl_rbl = 4117, .dest_label_lines = "*" },
         },
     },
     {
         .badge = "O", .badge_bg = 0xC4161C, .badge_fg = 0xFFFFFF,
         .src = TRANSIT_SRC_WL, .line_match = "O",
+        .hide_access = true,
         .dir = {
-            { .label = "Raxstraße",         .wl_rbl = 3450 },
-            { .label = "Bruno-Marek-Allee", .wl_rbl = 311 },
+            { .label = "Raxstraße",         .wl_rbl = 3450, .dest_label_lines = "*" },
+            { .label = "Bruno-Marek-Allee", .wl_rbl = 311, .dest_label_lines = "*" },
         },
     },
     {
         .badge = "S", .badge_icon = "sbahn", .badge_bg = 0x0097D9, .badge_fg = 0xFFFFFF,
-        .src = TRANSIT_SRC_OEBB, .line_match = "S ",
+        .src = TRANSIT_SRC_OEBB, .line_match = "S |REX ",  // S-Bahn + REX, row and overview
+        // S7 and REX 7 leave the Stammstrecke towards Kaiserebersdorf / Flughafen Wien
+        // (not via Meidling): their times get an aeroplane icon.
+        .airport_lines = "S7|REX7",
         .dir = {
-            { .label = "Rennweg",     .oebb_via = "8101433" },
+            // Southbound, filtered via Rennweg. Always labelled "Meidling"; airport trains
+            // are marked with an aeroplane icon next to their time instead.
+            { .label = "Meidling",    .oebb_via = "8101433" },
             { .label = "Floridsdorf", .oebb_via = "1292101" },
         },
     },

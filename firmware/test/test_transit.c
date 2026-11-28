@@ -82,11 +82,11 @@ static void test_board(void)
     board_dir_clear(&d);
     const int64_t now = 1000000;
     // Insert out of order, including one too soon (3 min).
-    board_dir_add(&d, now + 14 * 60 + 30, true, "S3", "Hollabrunn");
-    board_dir_add(&d, now + 3 * 60, true, "S1", "Too soon");
-    board_dir_add(&d, now + 6 * 60, false, "S2", "Mistelbach/Zaya");
-    board_dir_add(&d, now + 10 * 60, true, "S1", "Gaenserndorf");
-    board_dir_add(&d, now + 20 * 60, true, NULL, NULL);
+    board_dir_add(&d, now + 14 * 60 + 30, true, "S3", "Hollabrunn", 1);
+    board_dir_add(&d, now + 3 * 60, true, "S1", "Too soon", 1);
+    board_dir_add(&d, now + 6 * 60, false, "S2", "Mistelbach/Zaya", 1);
+    board_dir_add(&d, now + 10 * 60, true, "S1", "Gaenserndorf", 1);
+    board_dir_add(&d, now + 20 * 60, true, NULL, NULL, 1);
     CHECK(d.count == 5);
     for (int i = 1; i < d.count; i++) {
         CHECK(d.deps[i - 1].when <= d.deps[i].when);
@@ -107,12 +107,38 @@ static void test_board(void)
     CHECK(strcmp(det[0]->line, "S2") == 0 && strcmp(det[0]->dest, "Mistelbach/Zaya") == 0);
     CHECK(strcmp(det[2]->line, "S3") == 0 && strcmp(det[2]->dest, "Hollabrunn") == 0);
     CHECK(det[3]->line[0] == 0 && det[3]->dest[0] == 0);
+    CHECK(det[0]->barrier_free == 1);
 
     // Long names are truncated safely.
     board_dir_clear(&d);
-    board_dir_add(&d, now + 600, true, "TOOLONGLINE", "A destination name that is much longer than forty bytes");
+    board_dir_add(&d, now + 600, true, "TOOLONGLINE", "A destination name that is much longer than forty bytes", 1);
     CHECK(strlen(d.deps[0].line) == BOARD_LINE_LEN - 1);
     CHECK(strlen(d.deps[0].dest) == BOARD_DEST_LEN - 1);
+
+    // Row filter vs. overview: REX in the data, row shows S only.
+    board_dir_clear(&d);
+    board_dir_add(&d, now + 6 * 60, true, "REX2", "Laa/Thaya", -1);
+    board_dir_add(&d, now + 8 * 60, true, "S1", "Floridsdorf", -1);
+    CHECK(board_next_deps_prefix(&d, now, 5, "S", det, BOARD_DETAIL_DEPS) == 1);
+    CHECK(strcmp(det[0]->line, "S1") == 0);
+    CHECK(board_next_deps_prefix(&d, now, 5, NULL, det, BOARD_DETAIL_DEPS) == 2);
+    CHECK(board_product_matches("S 3", "S |REX "));
+    CHECK(board_product_matches("REX 2", "S |REX "));
+    CHECK(!board_product_matches("Tram O", "S |REX "));
+    CHECK(!board_product_matches("RJX 65", "S |REX "));
+    // Airport detection: by line or by destination.
+    board_dep_t ap = { .line = "S7", .dest = "Wolfsthal" };
+    CHECK(board_dep_to_airport(&ap, "S7|REX7"));
+    board_dep_t ap2 = { .line = "RJX", .dest = "Flughafen Wien" };
+    CHECK(board_dep_to_airport(&ap2, NULL));
+    board_dep_t ap3 = { .line = "S2", .dest = "Mistelbach/Zaya" };
+    CHECK(!board_dep_to_airport(&ap3, "S7|REX7"));
+
+    // Destination-label lines use the short line names.
+    CHECK(board_product_matches("S7", "S7|REX7"));
+    CHECK(board_product_matches("REX7", "S7|REX7"));
+    CHECK(!board_product_matches("S1", "S7|REX7"));
+    CHECK(!board_product_matches("REX2", "S7|REX7"));
 
     char shortl[BOARD_LINE_LEN];
     board_short_line("S 3", shortl, sizeof(shortl));
@@ -122,15 +148,15 @@ static void test_board(void)
 
     // Exactly 5:00 away is shown, 4:59 is not.
     board_dir_clear(&d);
-    board_dir_add(&d, now + 5 * 60 - 1, true, "U1", "Oberlaa");
-    board_dir_add(&d, now + 5 * 60, true, "U1", "Alaudagasse");
+    board_dir_add(&d, now + 5 * 60 - 1, true, "U1", "Oberlaa", 1);
+    board_dir_add(&d, now + 5 * 60, true, "U1", "Alaudagasse", 1);
     n = board_next(&d, now, 5, mins, rt, BOARD_SHOW_DEPS);
     CHECK(n == 1 && mins[0] == 5);
 
     // Overflow keeps the earliest BOARD_MAX_DEPS.
     board_dir_clear(&d);
     for (int i = BOARD_MAX_DEPS + 5; i > 0; i--) {
-        board_dir_add(&d, now + i * 60, true, "X", "Y");
+        board_dir_add(&d, now + i * 60, true, "X", "Y", 1);
     }
     CHECK(d.count == BOARD_MAX_DEPS);
     CHECK(d.deps[0].when == now + 60);
@@ -143,12 +169,17 @@ typedef struct {
     board_row_data_t rows[8];
     int total;
     int empty_towards;
+    int bf_yes, bf_no, bf_unknown;
 } collect_t;
 
-static void wl_collect(void *ctx, int rbl, const char *line, const char *towards, int64_t when, bool realtime)
+static void wl_collect(void *ctx, int rbl, const char *line, const char *towards, int64_t when, bool realtime,
+                       int barrier_free)
 {
     collect_t *c = ctx;
     c->total++;
+    c->bf_yes += barrier_free == 1;
+    c->bf_no += barrier_free == 0;
+    c->bf_unknown += barrier_free < 0;
     if (towards[0] == 0) {
         c->empty_towards++;
     }
@@ -159,7 +190,7 @@ static void wl_collect(void *ctx, int rbl, const char *line, const char *towards
         }
         for (int d = 0; d < BOARD_DIRS; d++) {
             if (cfg->dir[d].wl_rbl == rbl) {
-                board_dir_add(&c->rows[r].dir[d], when, realtime, line, towards);
+                board_dir_add(&c->rows[r].dir[d], when, realtime, line, towards, barrier_free);
             }
         }
     }
@@ -175,7 +206,11 @@ static void test_wl(const char *fixtures)
     CHECK(n > 0);
     CHECK(n == c.total);
     CHECK(c.empty_towards == 0);  // every departure has a destination
-    printf("  WL: %d departures, first U2 -> %s\n", n, c.rows[0].dir[0].deps[0].dest);
+    CHECK(c.bf_unknown == 0);     // WL always reports accessibility
+    CHECK(c.bf_yes > 0);
+    CHECK(c.bf_no > 0);           // old U1 trains (foldingRamp=false) must get a dot, not a line
+    printf("  WL: %d departures (%d accessible, %d not), first U2 -> %s\n", n, c.bf_yes, c.bf_no,
+           c.rows[0].dir[0].deps[0].dest);
 
     for (size_t r = 0; r < g_board_row_count; r++) {
         if (g_board_rows[r].src != TRANSIT_SRC_WL) {
