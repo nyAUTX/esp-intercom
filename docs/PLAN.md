@@ -253,8 +253,9 @@ One row per line. The row shows the default direction; tapping it shows the oppo
 
 - Directions are matched by **stop / platform** (WL RBL) or **direction filter** (ÖBB `dirInput`), never by end stop. Short-turn trains therefore stay in the right row.
 - ÖBB returns WL lines too. Only products starting with `S ` are used for the S row (REX excluded).
-- **S-Bahn Stammstrecke closure:** Praterstern – Hauptbahnhof is closed from 2026-09-07 until end of October 2027. Until then the "Rennweg" S-Bahn direction shows *keine Abfahrten*; tap for Floridsdorf.
-- **Press and hold** a row: overlay with the next 7 departures (line, e.g. S3, and destination) in the direction currently shown.
+- **S-Bahn Stammstrecke closure:** Praterstern – Hauptbahnhof is closed from 2026-09-07 until end of October 2027. While a row's default direction has no reachable departures but the opposite has, the row shows the opposite by default (S-Bahn: Floridsdorf instead of Rennweg). A tap switches to the empty direction. It switches back automatically as soon as the default direction has departures again.
+- **Press and hold** a row: overlay with the next 7 departures (line, e.g. S3, and the actual per-train destination, e.g. U1 Oberlaa / Alaudagasse) in the direction currently shown.
+- The S-Bahn row uses the S-Bahn logo (`firmware/components/ui/assets/S-Bahn_Austria.svg`, rasterised by `firmware/tools/svg_to_lvgl.py`).
 - Fonts: Montserrat Medium (OFL), embedded as TTF and rendered with LVGL TinyTTF, so ä/ö/ü/ß render at every size.
 
 ---

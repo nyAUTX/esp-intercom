@@ -38,7 +38,7 @@ const board_row_cfg_t g_board_rows[] = {
         },
     },
     {
-        .badge = "S", .badge_bg = 0x0072BC, .badge_fg = 0xFFFFFF,
+        .badge = "S", .badge_icon = "sbahn", .badge_bg = 0x0097D9, .badge_fg = 0xFFFFFF,
         .src = TRANSIT_SRC_OEBB, .line_match = "S ",
         .dir = {
             { .label = "Rennweg",     .oebb_via = "8101433" },

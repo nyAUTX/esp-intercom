@@ -182,6 +182,7 @@ static void dialog_open(const char *ssid, bool secure)
     lv_obj_set_style_border_width(s_dialog, 0, 0);
     lv_obj_set_style_radius(s_dialog, 0, 0);
     lv_obj_set_style_pad_all(s_dialog, 0, 0);
+    lv_obj_set_style_text_color(s_dialog, lv_color_hex(COLOR_TEXT), 0);  // top layer has no inherited colour
 
     lv_obj_t *panel = card(s_dialog);
     lv_obj_set_width(panel, 720 - 48);

@@ -26,6 +26,7 @@ typedef struct {
 
 typedef struct {
     const char     *badge;       // "U2", "O", "S"
+    const char     *badge_icon;  // optional image instead of the text badge ("sbahn"), NULL = text
     uint32_t        badge_bg;    // 0xRRGGBB
     uint32_t        badge_fg;
     transit_src_t   src;

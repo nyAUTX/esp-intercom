@@ -17,6 +17,8 @@
 extern const uint8_t font_ttf_start[] asm("_binary_Montserrat_Medium_ttf_start");
 extern const uint8_t font_ttf_end[] asm("_binary_Montserrat_Medium_ttf_end");
 
+extern const lv_image_dsc_t img_sbahn_80;  // img_sbahn_80.c, generated from assets/S-Bahn_Austria.svg
+
 #define MAX_ROWS        8
 #define FLIP_REVERT_S   30      // flipped rows return to the default direction
 #define STALE_AFTER_S   300     // data older than this is greyed out
@@ -28,8 +30,10 @@ typedef struct {
     lv_obj_t *min_lbl[BOARD_SHOW_DEPS];
     lv_obj_t *rt_icon[BOARD_SHOW_DEPS];
     lv_obj_t *empty;
-    int       dir;          // 0 = default direction, 1 = opposite
+    int       base;         // default direction right now: 0, or 1 while direction 0 has no departures
+    bool      flipped;      // user tapped: show the other direction (for FLIP_REVERT_S)
     int64_t   flipped_at;   // monotonic seconds when flipped
+    int       dir;          // direction currently shown (base, or the other one when flipped)
 } row_ui_t;
 
 ui_fonts_t g_ui_font;
@@ -73,25 +77,60 @@ static int64_t mono_s(void)
 // Departure rows
 // --------------------------------------------------------------------------
 
-static void row_set_dir(size_t i, int dir)
+// Show base direction, or the other one while flipped; update the label on change.
+static void row_apply_dir(size_t i, bool force)
 {
     row_ui_t *r = &s_rows[i];
-    r->dir = dir;
-    r->flipped_at = dir ? mono_s() : 0;
-    lv_label_set_text(r->label, g_board_rows[i].dir[dir].label);
-    lv_obj_set_style_text_color(r->label, lv_color_hex(COLOR_TEXT), 0);
+    const int dir = r->flipped ? 1 - r->base : r->base;
+    if (dir != r->dir || force) {
+        r->dir = dir;
+        lv_label_set_text(r->label, g_board_rows[i].dir[dir].label);
+    }
 }
 
 static void on_row_clicked(lv_event_t *e)
 {
     const size_t i = (size_t)(uintptr_t)lv_event_get_user_data(e);
-    row_set_dir(i, s_rows[i].dir ? 0 : 1);
+    row_ui_t *r = &s_rows[i];
+    r->flipped = !r->flipped;
+    r->flipped_at = mono_s();
+    row_apply_dir(i, false);
 }
 
 static void make_unclickable(lv_obj_t *o)
 {
     lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+}
+
+/**
+ * Line badge, 96x80: a rounded rectangle in the line colour with the line name,
+ * or a logo image when the row configures one (S-Bahn).
+ */
+static lv_obj_t *create_badge(lv_obj_t *parent, const board_row_cfg_t *cfg)
+{
+    lv_obj_t *badge = lv_obj_create(parent);
+    make_unclickable(badge);
+    lv_obj_set_size(badge, 96, 80);
+    lv_obj_set_style_border_width(badge, 0, 0);
+    lv_obj_set_style_pad_all(badge, 0, 0);
+
+    if (cfg->badge_icon && strcmp(cfg->badge_icon, "sbahn") == 0) {
+        lv_obj_set_style_bg_opa(badge, LV_OPA_TRANSP, 0);
+        lv_obj_t *img = lv_image_create(badge);
+        lv_image_set_src(img, &img_sbahn_80);
+        lv_obj_center(img);
+        return badge;
+    }
+
+    lv_obj_set_style_radius(badge, 16, 0);
+    lv_obj_set_style_bg_color(badge, lv_color_hex(cfg->badge_bg), 0);
+    lv_obj_t *lbl = lv_label_create(badge);
+    lv_obj_set_style_text_font(lbl, g_ui_font.badge, 0);
+    lv_obj_set_style_text_color(lbl, lv_color_hex(cfg->badge_fg), 0);
+    lv_label_set_text(lbl, cfg->badge);
+    lv_obj_center(lbl);
+    return badge;
 }
 
 // --------------------------------------------------------------------------
@@ -174,6 +213,9 @@ static void overview_open(size_t i)
     lv_obj_set_style_border_width(s_ov, 0, 0);
     lv_obj_set_style_radius(s_ov, 0, 0);
     lv_obj_set_style_pad_all(s_ov, 0, 0);
+    // The top layer does not inherit the home screen's text colour: set it here,
+    // otherwise labels render in the theme's dark default (invisible on dark).
+    lv_obj_set_style_text_color(s_ov, lv_color_hex(COLOR_TEXT), 0);
     lv_obj_add_event_cb(s_ov, on_overview_clicked, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *panel = lv_obj_create(s_ov);
@@ -193,17 +235,7 @@ static void overview_open(size_t i)
     lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(head, 20, 0);
-    lv_obj_t *badge = lv_obj_create(head);
-    make_unclickable(badge);
-    lv_obj_set_size(badge, 96, 80);
-    lv_obj_set_style_radius(badge, 16, 0);
-    lv_obj_set_style_border_width(badge, 0, 0);
-    lv_obj_set_style_bg_color(badge, lv_color_hex(cfg->badge_bg), 0);
-    lv_obj_t *bl = lv_label_create(badge);
-    lv_obj_set_style_text_font(bl, g_ui_font.badge, 0);
-    lv_obj_set_style_text_color(bl, lv_color_hex(cfg->badge_fg), 0);
-    lv_label_set_text(bl, cfg->badge);
-    lv_obj_center(bl);
+    create_badge(head, cfg);
     lv_obj_t *title = lv_label_create(head);
     lv_obj_set_flex_grow(title, 1);
     lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
@@ -287,19 +319,8 @@ static void build_row(lv_obj_t *parent, size_t i)
     lv_obj_add_event_cb(r->row, on_row_clicked, LV_EVENT_SHORT_CLICKED, (void *)(uintptr_t)i);
     lv_obj_add_event_cb(r->row, on_row_long_pressed, LV_EVENT_LONG_PRESSED, (void *)(uintptr_t)i);
 
-    // Line badge in the line colour.
-    lv_obj_t *badge = lv_obj_create(r->row);
-    make_unclickable(badge);
-    lv_obj_set_size(badge, 96, 80);
-    lv_obj_set_style_radius(badge, 16, 0);
-    lv_obj_set_style_border_width(badge, 0, 0);
-    lv_obj_set_style_pad_all(badge, 0, 0);
-    lv_obj_set_style_bg_color(badge, lv_color_hex(cfg->badge_bg), 0);
-    lv_obj_t *badge_lbl = lv_label_create(badge);
-    lv_obj_set_style_text_font(badge_lbl, g_ui_font.badge, 0);
-    lv_obj_set_style_text_color(badge_lbl, lv_color_hex(cfg->badge_fg), 0);
-    lv_label_set_text(badge_lbl, cfg->badge);
-    lv_obj_center(badge_lbl);
+    // Line badge in the line colour (or the S-Bahn logo).
+    create_badge(r->row, cfg);
 
     // Direction.
     r->label = lv_label_create(r->row);
@@ -311,7 +332,7 @@ static void build_row(lv_obj_t *parent, size_t i)
     for (int k = 0; k < BOARD_SHOW_DEPS; k++) {
         lv_obj_t *box = lv_obj_create(r->row);
         make_unclickable(box);
-        lv_obj_set_size(box, 64, 96);
+        lv_obj_set_size(box, 76, 96);  // numbers are right-aligned: wider box = more space between times
         lv_obj_set_style_bg_opa(box, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(box, 0, 0);
         lv_obj_set_style_pad_all(box, 0, 0);
@@ -333,18 +354,31 @@ static void build_row(lv_obj_t *parent, size_t i)
     lv_obj_set_style_text_color(r->empty, lv_color_hex(COLOR_MUTED), 0);
     lv_label_set_text(r->empty, "keine Abfahrten");
 
-    row_set_dir(i, 0);
+    lv_obj_set_style_text_color(r->label, lv_color_hex(COLOR_TEXT), 0);
+    r->base = 0;
+    r->flipped = false;
+    row_apply_dir(i, true);
 }
 
 static void update_row(size_t i, const board_row_data_t *data, int64_t now, bool have_time, bool stale)
 {
     row_ui_t *r = &s_rows[i];
-    if (r->dir && mono_s() - r->flipped_at >= FLIP_REVERT_S) {
-        row_set_dir(i, 0);
-    }
-
     int mins[BOARD_SHOW_DEPS];
     bool rt[BOARD_SHOW_DEPS];
+
+    // Default direction: the configured one (0), unless it has nothing reachable while the
+    // opposite does (e.g. S-Bahn to Rennweg during the Stammstrecke closure). Re-evaluated
+    // every second, so it switches back as soon as direction 0 has departures again.
+    if (have_time) {
+        const bool has0 = board_next(&data->dir[0], now, g_board_min_minutes, mins, rt, 1) > 0;
+        const bool has1 = board_next(&data->dir[1], now, g_board_min_minutes, mins, rt, 1) > 0;
+        r->base = (!has0 && has1) ? 1 : 0;
+    }
+    if (r->flipped && mono_s() - r->flipped_at >= FLIP_REVERT_S) {
+        r->flipped = false;  // a tap shows the other direction for FLIP_REVERT_S seconds
+    }
+    row_apply_dir(i, false);
+
     const int n = have_time ? board_next(&data->dir[r->dir], now, g_board_min_minutes,
                                          mins, rt, BOARD_SHOW_DEPS)
                             : 0;
