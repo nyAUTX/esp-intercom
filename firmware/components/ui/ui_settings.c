@@ -10,6 +10,7 @@
 #include "ui_internal.h"
 #include "esp_timer.h"
 #include "bsp/display.h"
+#include "nvs.h"
 
 static lv_obj_t *s_scr;
 static lv_obj_t *s_home;
@@ -369,53 +370,49 @@ static void timer_cb(lv_timer_t *t)
 }
 
 // --------------------------------------------------------------------------
-// Brightness test: ramp the backlight 0 -> 100 % in 25 s, then jump back to 0 % and start
-// again, until stopped by hand (button again, or leaving the settings). Shows the level.
-// Note: 0 % = PWM duty 0 (pin constantly low) - the lowest this control can go.
+// Brightness: slider (5..100 %), applied live, saved in NVS when released
 // --------------------------------------------------------------------------
 
-#define BL_RAMP_MS    25000  // one 0 -> 100 % ramp
+#define BL_MIN_PCT 5  // never fully dark, so the slider can always be found again
 
-static lv_obj_t *s_bl_btn;
+static lv_obj_t *s_bl_slider;
 static lv_obj_t *s_bl_value;
-static lv_timer_t *s_bl_timer;
-static int64_t s_bl_start_ms;
-static int s_bl_last = -1;
 
-static void brightness_test_stop(void)
+static int brightness_load(void)
 {
-    if (s_bl_timer) {
-        lv_timer_delete(s_bl_timer);
-        s_bl_timer = NULL;
+    uint8_t pct = 100;
+    nvs_handle_t h;
+    if (nvs_open("ui", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "bright", &pct);
+        nvs_close(h);
     }
-    bsp_display_brightness_set(100);
-    s_bl_last = -1;
-    lv_label_set_text(lv_obj_get_child(s_bl_btn, 0), "Helligkeit testen");
-    lv_label_set_text(s_bl_value, "");
+    return LV_CLAMP(BL_MIN_PCT, pct, 100);
 }
 
-static void brightness_test_cb(lv_timer_t *t)
+static void brightness_save(int pct)
 {
-    const int64_t ms = esp_timer_get_time() / 1000 - s_bl_start_ms;
-    const int phase = (int)(ms % BL_RAMP_MS);
-    const int pct = LV_MIN(100, phase * 101 / BL_RAMP_MS);  // reaches 100 % just before restarting
-    if (pct != s_bl_last) {
-        s_bl_last = pct;
-        bsp_display_brightness_set(pct);
+    nvs_handle_t h;
+    if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "bright", (uint8_t)pct);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+void ui_brightness_apply_saved(void)
+{
+    bsp_display_brightness_set(brightness_load());
+}
+
+static void on_brightness_slider(lv_event_t *e)
+{
+    const int pct = lv_slider_get_value(s_bl_slider);
+    if (lv_event_get_code(e) == LV_EVENT_VALUE_CHANGED) {
+        bsp_display_brightness_set(pct);  // live while dragging
         lv_label_set_text_fmt(s_bl_value, "%d %%", pct);
+    } else {
+        brightness_save(pct);  // only on release: avoids a flash write per pixel of movement
     }
-}
-
-static void on_brightness_test_clicked(lv_event_t *e)
-{
-    if (s_bl_timer) {
-        brightness_test_stop();
-        return;
-    }
-    s_bl_start_ms = esp_timer_get_time() / 1000;
-    s_bl_timer = lv_timer_create(brightness_test_cb, 100, NULL);
-    lv_label_set_text(lv_obj_get_child(s_bl_btn, 0), "Test stoppen");
-    brightness_test_cb(s_bl_timer);
 }
 
 // --------------------------------------------------------------------------
@@ -425,9 +422,6 @@ static void on_brightness_test_clicked(lv_event_t *e)
 static void on_back_clicked(lv_event_t *e)
 {
     dialog_close();
-    if (s_bl_timer) {
-        brightness_test_stop();
-    }
     lv_timer_pause(s_timer);
     lv_screen_load(s_home);
 }
@@ -508,17 +502,32 @@ static void build(void)
     lv_obj_set_width(src, lv_pct(100));
     lv_label_set_long_mode(src, LV_LABEL_LONG_MODE_WRAP);
 
-    lv_obj_t *bl_row = lv_obj_create(info);
-    lv_obj_set_size(bl_row, lv_pct(100), LV_SIZE_CONTENT);
-    lv_obj_remove_flag(bl_row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_opa(bl_row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(bl_row, 0, 0);
-    lv_obj_set_style_pad_all(bl_row, 0, 0);
-    lv_obj_set_style_pad_column(bl_row, 24, 0);
-    lv_obj_set_flex_flow(bl_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(bl_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    s_bl_btn = button(bl_row, "Helligkeit testen", COLOR_ACCENT, on_brightness_test_clicked);
-    s_bl_value = label(bl_row, g_ui_font.title, COLOR_TEXT, "");  // current level during the test
+    // Brightness card.
+    lv_obj_t *bl = card(s_scr);
+    lv_obj_t *bl_head = lv_obj_create(bl);
+    lv_obj_set_size(bl_head, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_remove_flag(bl_head, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_opa(bl_head, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(bl_head, 0, 0);
+    lv_obj_set_style_pad_all(bl_head, 0, 0);
+    lv_obj_set_flex_flow(bl_head, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(bl_head, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    label(bl_head, g_ui_font.body, COLOR_MUTED, "Helligkeit");
+    const int pct = brightness_load();
+    s_bl_value = label(bl_head, g_ui_font.body, COLOR_TEXT, "");
+    lv_label_set_text_fmt(s_bl_value, "%d %%", pct);
+
+    s_bl_slider = lv_slider_create(bl);
+    lv_obj_set_size(s_bl_slider, lv_pct(94), 24);  // knob overhangs the bar: leave room
+    lv_obj_align(s_bl_slider, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_style_margin_ver(s_bl_slider, 14, 0);
+    lv_obj_set_style_pad_all(s_bl_slider, 10, LV_PART_KNOB);  // big enough to grab
+    lv_obj_set_style_bg_color(s_bl_slider, lv_color_hex(COLOR_ACCENT), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s_bl_slider, lv_color_hex(COLOR_TEXT), LV_PART_KNOB);
+    lv_slider_set_range(s_bl_slider, BL_MIN_PCT, 100);
+    lv_slider_set_value(s_bl_slider, pct, LV_ANIM_OFF);
+    lv_obj_add_event_cb(s_bl_slider, on_brightness_slider, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(s_bl_slider, on_brightness_slider, LV_EVENT_RELEASED, NULL);
 
     s_timer = lv_timer_create(timer_cb, 500, NULL);
     lv_timer_pause(s_timer);

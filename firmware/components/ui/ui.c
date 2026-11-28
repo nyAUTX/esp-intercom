@@ -713,6 +713,8 @@ void ui_init(void)
     g_ui_font.title = ttf(40);
     g_ui_font.body = ttf(30);
 
+    ui_brightness_apply_saved();
+
     s_snapshot = heap_caps_calloc(MAX_ROWS, sizeof(*s_snapshot), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     assert(s_snapshot != NULL);
 

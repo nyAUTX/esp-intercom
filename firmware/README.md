@@ -73,7 +73,7 @@ Configured in `components/transit/src/board_config.c`:
 
 - **Open door** (door icon): one tap sends a door-opener pulse (`FERMAX_DOOR_PULSE_DEFAULT_MS`, hard cap `FERMAX_DOOR_PULSE_MAX_MS`); the button is green for 2 s.
 - **Doorbell** (bell / crossed-out bell): tap to mute or unmute the Fermax buzzer; blue = on, red = muted. The setting is saved in NVS.
-- Settings → Info → **Helligkeit testen**: sweeps the backlight 0 → 100 → 0 % for 20 s (tap again to stop), then back to 100 %.
+- Settings → **Helligkeit**: slider 5–100 % (0 % would be PWM duty 0), saved in NVS and applied at start-up.
 
 ## Memory
 
