@@ -41,10 +41,16 @@ static bool row_has_vehicle_icons(const board_row_cfg_t *cfg)
     return cfg->src == TRANSIT_SRC_OEBB || (cfg->src == TRANSIT_SRC_WL && cfg->badge[0] == 'U');
 }
 
+// The row's icons switched on in the settings (S-Bahn and U-Bahn separately).
+static bool row_icons_enabled(const board_row_cfg_t *cfg)
+{
+    return cfg->src == TRANSIT_SRC_OEBB ? ui_sbahn_icons_enabled() : ui_ubahn_icons_enabled();
+}
+
 // Icon for one departure, NULL = none (icons off, type unknown, e.g. WL timetable entries).
 static const lv_image_dsc_t *vehicle_icon(const board_row_cfg_t *cfg, const board_dep_t *d)
 {
-    if (!ui_train_icons_enabled()) {
+    if (!row_has_vehicle_icons(cfg) || !row_icons_enabled(cfg)) {
         return NULL;
     }
     if (cfg->src == TRANSIT_SRC_OEBB) {
@@ -490,7 +496,7 @@ static void overview_open(size_t i)
         // Clock times in the same font as the minutes; wide enough for "17:51" plus the live icon.
         min_cell_create(&s_ov_cell[k], item, g_ui_font.label, g_ui_font.label, 116, 62, -3);
 
-        if (row_has_vehicle_icons(cfg) && ui_train_icons_enabled()) {
+        if (row_has_vehicle_icons(cfg) && row_icons_enabled(cfg)) {
             // Far right, after the minutes: vehicle type icon, with "+N" on top when late
             // (ÖBB; fixed-width slot, right-aligned). Icons off: no slot, the minutes stay at
             // the right edge and a delay shows only as the red time.

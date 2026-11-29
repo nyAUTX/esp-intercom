@@ -21,14 +21,15 @@
 #include "ota.h"
 
 extern const lv_image_dsc_t img_cityjet_desiro;  // ui.c / img_cityjet_desiro.c
+extern const lv_image_dsc_t img_wien_type_x;     // ui.c / img_wien_type_x.c
 
 static lv_obj_t *s_scr;           // main settings page
 static lv_obj_t *s_conn;          // "Verbindungen" page
+static lv_obj_t *s_disp;          // "Anzeige" page
 static lv_obj_t *s_home;
 static lv_obj_t *s_conn_summary;  // main page: one-line Wi-Fi / Home Assistant state
 static lv_obj_t *s_info;          // info popup (top layer), NULL when closed
 static lv_obj_t *s_ota_label;     // info popup: firmware version and update state
-static lv_obj_t *s_icons_img;     // train type switch: example icon, dimmed when off
 static lv_obj_t *s_wifi_status;
 static lv_obj_t *s_scan_btn;
 static lv_obj_t *s_scan_info;
@@ -647,32 +648,54 @@ static void on_brightness_auto(lv_event_t *e)
 }
 
 // --------------------------------------------------------------------------
-// Train type icons in the S-Bahn overview (on/off, saved in NVS)
+// Train type icons in the detail view, S-Bahn and U-Bahn separately (on/off, saved in NVS)
 // --------------------------------------------------------------------------
 
-static int s_train_icons = -1;  // -1 = not loaded yet
+typedef struct {
+    const char *key;   // NVS key in namespace "ui"
+    int on;            // -1 = not loaded yet
+    lv_obj_t *img;     // settings: example icon, dimmed when off
+} icon_setting_t;
 
-bool ui_train_icons_enabled(void)
+enum { ICONS_SBAHN, ICONS_UBAHN };
+static icon_setting_t s_icon_set[] = {
+    [ICONS_SBAHN] = { "trainico", -1, NULL },  // key from when there was only the S-Bahn
+    [ICONS_UBAHN] = { "ubahnico", -1, NULL },
+};
+
+static bool icon_setting(int i)
 {
-    if (s_train_icons < 0) {
+    icon_setting_t *st = &s_icon_set[i];
+    if (st->on < 0) {
         uint8_t v = 1;  // default: on
         nvs_handle_t h;
         if (nvs_open("ui", NVS_READONLY, &h) == ESP_OK) {
-            nvs_get_u8(h, "trainico", &v);
+            nvs_get_u8(h, st->key, &v);
             nvs_close(h);
         }
-        s_train_icons = v ? 1 : 0;
+        st->on = v ? 1 : 0;
     }
-    return s_train_icons == 1;
+    return st->on == 1;
 }
 
-static void on_train_icons_switch(lv_event_t *e)
+bool ui_sbahn_icons_enabled(void)
 {
-    s_train_icons = lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED) ? 1 : 0;
-    lv_obj_set_style_image_opa(s_icons_img, s_train_icons ? LV_OPA_COVER : LV_OPA_40, 0);
+    return icon_setting(ICONS_SBAHN);
+}
+
+bool ui_ubahn_icons_enabled(void)
+{
+    return icon_setting(ICONS_UBAHN);
+}
+
+static void on_icons_switch(lv_event_t *e)
+{
+    icon_setting_t *st = &s_icon_set[(int)(intptr_t)lv_event_get_user_data(e)];
+    st->on = lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED) ? 1 : 0;
+    lv_obj_set_style_image_opa(st->img, st->on ? LV_OPA_COVER : LV_OPA_40, 0);
     nvs_handle_t h;
     if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_u8(h, "trainico", (uint8_t)s_train_icons);
+        nvs_set_u8(h, st->key, (uint8_t)st->on);
         nvs_commit(h);
         nvs_close(h);
     }
@@ -875,6 +898,16 @@ static void on_conn_clicked(lv_event_t *e)
     start_scan();  // show nearby networks right away
 }
 
+static void on_disp_back(lv_event_t *e)
+{
+    lv_screen_load(s_scr);
+}
+
+static void on_disp_clicked(lv_event_t *e)
+{
+    lv_screen_load(s_disp);
+}
+
 // ---- Main page ----
 
 static void build_main(void)
@@ -915,36 +948,52 @@ static void build_main(void)
     }
     bl_refresh_widgets();
 
-    // Display options.
-    lv_obj_t *disp = card(s_scr);
-    lv_obj_t *icons_row = plain_row(disp);
-    lv_obj_t *icons_sw = lv_switch_create(icons_row);
-    lv_obj_set_size(icons_sw, 96, 50);
-    lv_obj_set_style_bg_color(icons_sw, lv_color_hex(COLOR_ACCENT), LV_PART_INDICATOR | LV_STATE_CHECKED);
-    if (ui_train_icons_enabled()) {
-        lv_obj_add_state(icons_sw, LV_STATE_CHECKED);
-    }
-    lv_obj_add_event_cb(icons_sw, on_train_icons_switch, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_obj_t *icons_txt = lv_obj_create(icons_row);
-    lv_obj_set_height(icons_txt, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(icons_txt, 1);
-    lv_obj_remove_flag(icons_txt, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_opa(icons_txt, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(icons_txt, 0, 0);
-    lv_obj_set_style_pad_all(icons_txt, 0, 0);
-    lv_obj_set_style_pad_row(icons_txt, 4, 0);
-    lv_obj_set_flex_flow(icons_txt, LV_FLEX_FLOW_COLUMN);
-    label(icons_txt, g_ui_font.body, COLOR_TEXT, "Zugtyp-Symbole");
-    lv_obj_t *icons_sub = label(icons_txt, g_ui_font.small, COLOR_MUTED, "U-Bahn und S-Bahn in der Detailansicht");
-    lv_obj_set_width(icons_sub, lv_pct(100));
-    lv_label_set_long_mode(icons_sub, LV_LABEL_LONG_MODE_WRAP);
-    s_icons_img = lv_image_create(icons_row);  // what it looks like
-    lv_image_set_src(s_icons_img, &img_cityjet_desiro);
-    lv_obj_set_style_image_opa(s_icons_img, ui_train_icons_enabled() ? LV_OPA_COVER : LV_OPA_40, 0);
-
     // Menu.
+    menu_entry(s_scr, "Anzeige", "Zugtyp-Symbole für S-Bahn und U-Bahn", on_disp_clicked);
     s_conn_summary = menu_entry(s_scr, "Verbindungen", "", on_conn_clicked);
     menu_entry(s_scr, "Info", "Bedienung und Datenquellen", on_info_clicked);
+}
+
+// ---- Anzeige page ----
+
+// Switch, title + subtitle, example icon (dimmed when off).
+static void icon_switch_row(lv_obj_t *parent, int which, const char *title, const char *subtitle,
+                            const lv_image_dsc_t *img)
+{
+    lv_obj_t *row = plain_row(parent);
+    lv_obj_t *sw = lv_switch_create(row);
+    lv_obj_set_size(sw, 96, 50);
+    lv_obj_set_style_bg_color(sw, lv_color_hex(COLOR_ACCENT), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    if (icon_setting(which)) {
+        lv_obj_add_state(sw, LV_STATE_CHECKED);
+    }
+    lv_obj_add_event_cb(sw, on_icons_switch, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)which);
+    lv_obj_t *txt = lv_obj_create(row);
+    lv_obj_set_height(txt, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(txt, 1);
+    lv_obj_remove_flag(txt, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_opa(txt, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(txt, 0, 0);
+    lv_obj_set_style_pad_all(txt, 0, 0);
+    lv_obj_set_style_pad_row(txt, 4, 0);
+    lv_obj_set_flex_flow(txt, LV_FLEX_FLOW_COLUMN);
+    label(txt, g_ui_font.body, COLOR_TEXT, title);
+    lv_obj_t *sub = label(txt, g_ui_font.small, COLOR_MUTED, subtitle);
+    lv_obj_set_width(sub, lv_pct(100));
+    lv_label_set_long_mode(sub, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_t *icon = lv_image_create(row);
+    lv_image_set_src(icon, img);
+    lv_obj_set_style_image_opa(icon, icon_setting(which) ? LV_OPA_COVER : LV_OPA_40, 0);
+    s_icon_set[which].img = icon;
+}
+
+static void build_disp(void)
+{
+    s_disp = page_create("Anzeige", on_disp_back);
+    lv_obj_t *c = card(s_disp);
+    label(c, g_ui_font.body, COLOR_MUTED, "Zugtyp-Symbole in der Detailansicht");
+    icon_switch_row(c, ICONS_SBAHN, "S-Bahn", "Cityjet Desiro ML oder Doppelstock", &img_cityjet_desiro);
+    icon_switch_row(c, ICONS_UBAHN, "U-Bahn", "Typ X (stufenlos) oder Typ U", &img_wien_type_x);
 }
 
 // ---- Verbindungen page ----
@@ -994,6 +1043,7 @@ void ui_settings_open(void)
     if (s_scr == NULL) {
         build_main();
         build_conn();
+        build_disp();
         s_timer = lv_timer_create(timer_cb, 500, NULL);
     }
     s_home = lv_screen_active();

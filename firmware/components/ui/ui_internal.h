@@ -26,8 +26,10 @@ void ui_brightness_set_manual(int pct); // also switches automatic off
 void ui_brightness_set_auto(bool on);
 void ui_brightness_tick(void);          // every second (LVGL task)
 
-/** Train type icons (Cityjet Desiro ML / double-deck) in the S-Bahn overview; setting, saved. */
-bool ui_train_icons_enabled(void);
+/** Train type icons in the detail view (settings page "Anzeige", saved): S-Bahn (Cityjet
+ *  Desiro ML / double-deck) and U-Bahn (type U / type X). */
+bool ui_sbahn_icons_enabled(void);
+bool ui_ubahn_icons_enabled(void);
 
 /** Open the settings screen (call from the LVGL task, e.g. an event callback). */
 void ui_settings_open(void);
