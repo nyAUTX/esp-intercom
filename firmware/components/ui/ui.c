@@ -125,6 +125,31 @@ static lv_obj_t *plain_container(lv_obj_t *parent)
     return o;
 }
 
+// Live data icon: Material Design "signal-variant", mirrored (radiating from the bottom-right
+// corner to the top-left, away from the number). Drawn as arcs at the MDI geometry
+// (24 grid: quarter disc r 4, rings r 8/12/16 two units wide), 1 unit = 1 px.
+#define RT_ICON 17  // box size; the arcs' centre is its bottom-right pixel
+
+static void rt_icon_draw(lv_event_t *e)
+{
+    static const uint8_t radius[] = { 16, 12, 8, 4 };
+    static const uint8_t width[] = { 2, 2, 2, 4 };  // the last one is the filled quarter disc
+    lv_area_t a;
+    lv_obj_get_coords(lv_event_get_target_obj(e), &a);
+    lv_draw_arc_dsc_t d;
+    lv_draw_arc_dsc_init(&d);
+    d.color = lv_color_hex(COLOR_REALTIME);
+    d.center.x = a.x1 + RT_ICON - 1;
+    d.center.y = a.y1 + RT_ICON - 1;
+    d.start_angle = 180;  // left ...
+    d.end_angle = 270;    // ... to top (LVGL angles run clockwise from 3 o'clock)
+    for (size_t i = 0; i < sizeof(radius); i++) {
+        d.radius = radius[i];
+        d.width = width[i];
+        lv_draw_arc(lv_event_get_layer(e), &d);
+    }
+}
+
 static lv_obj_t *text_label(lv_obj_t *parent, const lv_font_t *font, uint32_t color, const char *text)
 {
     lv_obj_t *l = lv_label_create(parent);
@@ -153,7 +178,9 @@ static void min_cell_create(min_cell_t *c, lv_obj_t *parent, const lv_font_t *fo
     c->mark = plain_container(c->box);
     lv_obj_set_style_bg_opa(c->mark, LV_OPA_COVER, 0);
 
-    c->rt = text_label(c->box, &lv_font_montserrat_16, COLOR_REALTIME, LV_SYMBOL_WIFI);
+    c->rt = plain_container(c->box);
+    lv_obj_set_size(c->rt, RT_ICON, RT_ICON);
+    lv_obj_add_event_cb(c->rt, rt_icon_draw, LV_EVENT_DRAW_MAIN, NULL);
 
     c->plane = lv_image_create(c->box);
     lv_image_set_src(c->plane, &img_airplane_22);
@@ -234,14 +261,17 @@ static void min_cell_set(min_cell_t *c, const board_dep_t *d, int64_t now, bool 
 
     if (d->realtime && !muted) {
         lv_obj_remove_flag(c->rt, LV_OBJ_FLAG_HIDDEN);
-        const int32_t icon_w = 20;
+        const int32_t icon_w = RT_ICON;
         // Left of the number or clock time, at its top - but never past the cell's left edge
         // (it would be clipped).
         const int32_t room = lv_obj_get_width(c->box) - icon_w;
         const int32_t x = LV_MIN(inset + gw + 1, room);
-        // No room beside the text (clock time in a narrow home-screen cell): a bit higher, so
-        // the icon doesn't cover the first digit.
-        lv_obj_align(c->rt, LV_ALIGN_TOP_RIGHT, -x, LV_MAX(0, top - (inset + gw + 1 > room ? 12 : 2)));
+        // Clearly no room beside the text (clock time in a narrow home-screen cell): a bit
+        // higher, so the icon doesn't cover the first digit. A few px of overlap (wide numbers
+        // like 20, 24, 40 in the 80 px cell) only touch the digit's side bearing: same height
+        // as everywhere else, so the icon doesn't jump.
+        const int32_t overlap = inset + gw + 1 - room;
+        lv_obj_align(c->rt, LV_ALIGN_TOP_RIGHT, -x, LV_MAX(0, top - (overlap > 6 ? 12 : 2)));
     } else {
         lv_obj_add_flag(c->rt, LV_OBJ_FLAG_HIDDEN);
     }
