@@ -42,12 +42,12 @@ typedef enum {
 } oebb_vehicle_t;
 
 /**
- * Called once per ÖBB departure (cancelled ones skipped). when = real-time departure if known,
- * delay_min = real-time minus planned in whole minutes (0 = on time or no real-time data,
- * negative = early). vehicle: oebb_vehicle_t.
+ * Called once per ÖBB departure. when = real-time departure if known, delay_min = real-time
+ * minus planned in whole minutes (0 = on time or no real-time data, negative = early).
+ * cancelled: the train doesn't run (when = planned time, no real-time). vehicle: oebb_vehicle_t.
  */
 typedef void (*oebb_dep_cb_t)(void *ctx, const char *product, const char *destination,
-                              int64_t when, bool realtime, int delay_min, int vehicle);
+                              int64_t when, bool realtime, int delay_min, bool cancelled, int vehicle);
 
 /**
  * Parse an ÖBB stboard.exe "tickerDataOnly" response ("journeysObj = {...}",

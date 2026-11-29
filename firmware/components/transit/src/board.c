@@ -35,6 +35,7 @@ board_dep_t *board_dir_add(board_dir_data_t *d, int64_t when, bool realtime, con
     d->deps[pos].barrier_free = (int8_t)(barrier_free > 0 ? 1 : (barrier_free == 0 ? 0 : -1));
     d->deps[pos].vehicle = 0;
     d->deps[pos].delay = 0;
+    d->deps[pos].cancelled = false;
     if (d->count < BOARD_MAX_DEPS) {
         d->count++;
     }
@@ -52,6 +53,7 @@ int board_dir_append_later(board_dir_data_t *d, const board_dir_data_t *extra, i
             if (dep) {
                 dep->vehicle = e->vehicle;
                 dep->delay = e->delay;
+                dep->cancelled = e->cancelled;
                 added++;
             }
         }
@@ -87,7 +89,7 @@ int board_next(const board_dir_data_t *d, int64_t now, int min_minutes,
     int n = 0;
     for (int i = 0; i < d->count && n < max_out; i++) {
         const int64_t delta = d->deps[i].when - now;
-        if (delta < (int64_t)min_minutes * 60) {
+        if (delta < (int64_t)min_minutes * 60 || d->deps[i].cancelled) {
             continue;
         }
         out_minutes[n] = (int)(delta / 60);
@@ -103,13 +105,24 @@ int board_next_deps_prefix(const board_dir_data_t *d, int64_t now, int min_minut
     const size_t plen = prefix ? strlen(prefix) : 0;
     int n = 0;
     for (int i = 0; i < d->count && n < max_out; i++) {
-        if (d->deps[i].when - now < (int64_t)min_minutes * 60) {
-            continue;
+        if (d->deps[i].when - now < (int64_t)min_minutes * 60 || d->deps[i].cancelled) {
+            continue;  // cancelled trains only in the detail view (board_detail_deps)
         }
         if (plen && strncmp(d->deps[i].line, prefix, plen) != 0) {
             continue;
         }
         out[n++] = &d->deps[i];
+    }
+    return n;
+}
+
+int board_detail_deps(const board_dir_data_t *d, int64_t now, const board_dep_t *out[], int max_out)
+{
+    int n = 0;
+    for (int i = 0; i < d->count && n < max_out; i++) {
+        if (d->deps[i].when >= now) {
+            out[n++] = &d->deps[i];
+        }
     }
     return n;
 }

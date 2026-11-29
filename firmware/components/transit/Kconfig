@@ -17,4 +17,12 @@ menu "Departures (ÖBB)"
             Change it here if ÖBB ever replaces it (the log then shows
             "OEBB mgate failed ... falling back to stboard.exe").
 
+    config TRANSIT_MOCK_DISRUPTIONS
+        bool "Mock: fake a cancellation and a delay (testing the display)"
+        default n
+        help
+            For testing only. In every ÖBB direction the 2nd departure is shown as
+            cancelled and the 3rd as 4 minutes late, whatever ÖBB reports. The log says
+            "MOCK" on every update.
+
 endmenu

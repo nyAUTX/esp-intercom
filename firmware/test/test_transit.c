@@ -106,6 +106,22 @@ static void test_board_merge(void)
     board_dir_clear(&live);
     CHECK(board_dir_append_later(&live, &sched, now + 55 * 60) == 7);  // 60 ... 120
 
+    // Cancelled trains: not in the row times, but in the detail list.
+    board_dir_data_t cx;
+    board_dir_clear(&cx);
+    board_dir_add(&cx, now + 8 * 60, true, "S1", "Wien Floridsdorf", -1);
+    board_dep_t *gone = board_dir_add(&cx, now + 12 * 60, false, "S2", "Mistelbach", -1);
+    gone->cancelled = true;
+    board_dir_add(&cx, now + 20 * 60, true, "S3", "Hollabrunn", -1);
+    const board_dep_t *pick[4];
+    CHECK(board_next_deps(&cx, now, 5, pick, 4) == 2);
+    CHECK(pick[0]->when == now + 8 * 60 && pick[1]->when == now + 20 * 60);
+    int mins[4];
+    bool rtf[4];
+    CHECK(board_next(&cx, now, 5, mins, rtf, 4) == 2);
+    CHECK(board_detail_deps(&cx, now, pick, 4) == 3);
+    CHECK(pick[1]->cancelled);
+
     // Train types survive a fallback update (no types): matched by line + planned time.
     board_dir_data_t old, fresh;
     board_dir_clear(&old);
@@ -293,18 +309,22 @@ typedef struct {
     int s_bahn;
     int other;
     int realtime;
+    int cancelled;
     int64_t first;
     char first_dest[96];
     bool dest_ascii_ok;
 } oebb_collect_t;
 
 static void oebb_collect(void *ctx, const char *product, const char *dest, int64_t when, bool realtime,
-                         int delay_min, int vehicle)
+                         int delay_min, bool cancelled, int vehicle)
 {
     CHECK(realtime || delay_min == 0);
+    CHECK(!cancelled || (!realtime && delay_min == 0));  // cancelled: planned time only
     CHECK(vehicle == OEBB_VEHICLE_UNKNOWN);  // stboard has no remarks
     oebb_collect_t *c = ctx;
-    if (strncmp(product, "S ", 2) == 0) {
+    if (cancelled) {
+        c->cancelled++;
+    } else if (strncmp(product, "S ", 2) == 0) {
         if (c->s_bahn == 0) {
             c->first = when;
             snprintf(c->first_dest, sizeof(c->first_dest), "%s", dest);
@@ -354,7 +374,8 @@ static void test_oebb(const char *fixtures)
     memset(&c, 0, sizeof(c));
     c.dest_ascii_ok = true;
     n = oebb_parse_stboard(synthetic, strlen(synthetic), oebb_collect, &c);
-    CHECK(n == 2);                 // cancelled train skipped
+    CHECK(n == 3);                 // the cancelled train is reported too ...
+    CHECK(c.cancelled == 1);       // ... flagged as cancelled
     CHECK(c.realtime == 1);
     CHECK(strcmp(c.first_dest, "G\xC3\xA4nserndorf") == 0);  // UTF-8 "Gänserndorf"
     CHECK_EQ_I64(c.first, vt_vienna_to_utc(2026, 11, 28, 23, 58));
@@ -376,15 +397,21 @@ typedef struct {
     int total, sbahn, rex, other, realtime;
     int doppelstock, desiro;
     int delayed, max_delay;
+    int cancelled;
     int64_t first;
     char first_line[16];
     char first_dest[96];
 } mgate_collect_t;
 
 static void mgate_collect(void *ctx, const char *product, const char *dest, int64_t when, bool realtime,
-                          int delay_min, int vehicle)
+                          int delay_min, bool cancelled, int vehicle)
 {
     mgate_collect_t *c = ctx;
+    CHECK(!cancelled || (!realtime && delay_min == 0));  // cancelled: planned time only
+    if (cancelled) {
+        c->cancelled++;
+        return;
+    }
     c->delayed += delay_min > 0;
     c->max_delay = delay_min > c->max_delay ? delay_min : c->max_delay;
     c->doppelstock += vehicle == OEBB_VEHICLE_CITYJET_DOPPELSTOCK;
@@ -430,9 +457,11 @@ static void test_oebb_mgate(const char *fixtures)
     json = read_file(fixtures, "oebb_mgate_south.json", &len);
     memset(&c, 0, sizeof(c));
     n = oebb_parse_mgate(json, len, mgate_collect, &c);
-    printf("  OEBB mgate south: %d departures (%d S-Bahn) - Stammstrecke closed\n", n, c.sbahn);
+    printf("  OEBB mgate south: %d departures (%d S-Bahn running, %d cancelled) - Stammstrecke closed\n", n,
+           c.sbahn, c.cancelled);
     CHECK(n > 0);
     CHECK(c.sbahn == 0 && c.rex == 0);
+    CHECK(c.cancelled == 0);  // "isPartCncl" (partly cancelled run, still departs here) is not dCncl
     free(json);
 
     // Synthetic: on-time live train, timetable-only train, cancelled train, after midnight.
@@ -451,7 +480,8 @@ static void test_oebb_mgate(const char *fixtures)
         "]}}]}";
     memset(&c, 0, sizeof(c));
     n = oebb_parse_mgate(synthetic, strlen(synthetic), mgate_collect, &c);
-    CHECK(n == 3);                       // cancelled train skipped
+    CHECK(n == 4);                       // the cancelled train is reported too ...
+    CHECK(c.cancelled == 1);             // ... flagged as cancelled
     CHECK(c.realtime == 2);              // dTimeR present = live, even when on time
     CHECK(c.delayed == 1 && c.max_delay == 9);  // 23:55 -> 00:04 next day = +9 min
     CHECK(strcmp(c.first_line, "S 7") == 0 && strcmp(c.first_dest, "Flughafen Wien") == 0);

@@ -307,12 +307,11 @@ int oebb_parse_stboard(const char *body, size_t len, oebb_dep_cb_t cb, void *ctx
         const int64_t planned = when;
 
         bool realtime = false;
+        bool cancelled = false;
         const cJSON *rt = cJSON_GetObjectItemCaseSensitive(j, "rt");
         if (cJSON_IsObject(rt)) {
             const char *status = str_item(rt, "status");
-            if (status && strstr(status, "Ausfall")) {
-                continue;  // cancelled
-            }
+            cancelled = status && strstr(status, "Ausfall");
             int64_t real;
             if (parse_local(str_item(rt, "dld"), str_item(rt, "dlt"), &real)) {
                 when = real;
@@ -322,7 +321,11 @@ int oebb_parse_stboard(const char *body, size_t len, oebb_dep_cb_t cb, void *ctx
 
         char dest_clean[96];
         oebb_clean_text(dest ? dest : "", dest ? strlen(dest) : 0, dest_clean, sizeof(dest_clean));
-        cb(ctx, product, dest_clean, when, realtime, (int)((when - planned) / 60),
+        if (cancelled) {
+            when = planned;
+            realtime = false;
+        }
+        cb(ctx, product, dest_clean, when, realtime, (int)((when - planned) / 60), cancelled,
            OEBB_VEHICLE_UNKNOWN);  // no remarks here
         count++;
     }
@@ -388,9 +391,7 @@ int oebb_parse_mgate(const char *json, size_t len, oebb_dep_cb_t cb, void *ctx)
     const cJSON *j;
     cJSON_ArrayForEach(j, journeys) {
         const cJSON *stop = cJSON_GetObjectItemCaseSensitive(j, "stbStop");
-        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(stop, "dCncl"))) {
-            continue;  // cancelled
-        }
+        const bool cancelled = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(stop, "dCncl"));
         const cJSON *prod_x = cJSON_GetObjectItemCaseSensitive(j, "prodX");
         const cJSON *prod = cJSON_IsNumber(prod_x) ? cJSON_GetArrayItem(prods, prod_x->valueint) : NULL;
         const char *product = str_item(prod, "nameS");
@@ -409,7 +410,7 @@ int oebb_parse_mgate(const char *json, size_t len, oebb_dep_cb_t cb, void *ctx)
             continue;
         }
         // Live data = a real-time departure time is present (dTimeR), even when on time.
-        if (mgate_time(date, str_item(stop, "dTimeR"), tz, &when)) {
+        if (!cancelled && mgate_time(date, str_item(stop, "dTimeR"), tz, &when)) {
             realtime = true;
         } else {
             when = planned;
@@ -431,7 +432,7 @@ int oebb_parse_mgate(const char *json, size_t len, oebb_dep_cb_t cb, void *ctx)
             const char *code = str_item(cJSON_GetArrayItem(remarks, rem_x->valueint), "code");
             quiet_zone |= code != NULL && strcmp(code, "HD") == 0;
         }
-        cb(ctx, product, dest_clean, when, realtime, (int)((when - planned) / 60),
+        cb(ctx, product, dest_clean, when, realtime, (int)((when - planned) / 60), cancelled,
            quiet_zone ? OEBB_VEHICLE_CITYJET_DOPPELSTOCK : OEBB_VEHICLE_CITYJET_DESIRO);
         count++;
     }

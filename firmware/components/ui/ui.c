@@ -116,8 +116,37 @@ static lv_obj_t *s_ov_item[BOARD_DETAIL_DEPS];
 static lv_obj_t *s_ov_line[BOARD_DETAIL_DEPS];
 static lv_obj_t *s_ov_train[BOARD_DETAIL_DEPS];  // train type image (ÖBB rows)
 static lv_obj_t *s_ov_delay[BOARD_DETAIL_DEPS];  // "+N" minutes late, red (ÖBB rows)
-static lv_obj_t *s_ov_dest[BOARD_DETAIL_DEPS];
+static bool s_ov_cancelled[BOARD_DETAIL_DEPS];   // row shows a cancelled train: one strike line
 static min_cell_t s_ov_cell[BOARD_DETAIL_DEPS];
+
+// Cancelled train: one red line through the time and the train icon (drawn on top of the row,
+// at the height where a strike-through of the time would be).
+static void ov_strike_draw(lv_event_t *e)
+{
+    const int k = (int)(intptr_t)lv_event_get_user_data(e);
+    if (!s_ov_cancelled[k]) {
+        return;
+    }
+    const lv_obj_t *num = s_ov_cell[k].num;
+    const lv_font_t *font = lv_obj_get_style_text_font(num, 0);
+    lv_area_t t, end;
+    lv_obj_get_coords(num, &t);
+    end = t;
+    if (s_ov_train[k] && !lv_obj_has_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_get_coords(s_ov_train[k], &end);
+    }
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.color = lv_color_hex(COLOR_ERROR);
+    d.width = 4;
+    d.round_start = 1;
+    d.round_end = 1;
+    d.p1.x = t.x1 - 4;
+    d.p2.x = end.x2 + 2;
+    d.p1.y = d.p2.y = t.y1 + (font->line_height - font->base_line) / 2 + 2;
+    lv_draw_line(lv_event_get_layer(e), &d);
+}
+static lv_obj_t *s_ov_dest[BOARD_DETAIL_DEPS];
 static lv_obj_t *s_ov_empty;
 
 static const char *const WEEKDAY[] = { "Sonntag", "Montag", "Dienstag", "Mittwoch",
@@ -226,8 +255,10 @@ static void min_cell_set(min_cell_t *c, const board_dep_t *d, int64_t now, bool 
                          bool show_access)
 {
     const int mins = (int)((d->when - now) / 60);
+    muted |= d->cancelled;  // cancelled: grey (the detail view strikes time + icon through)
     const uint32_t color = muted ? COLOR_MUTED : d->delay > 0 ? COLOR_ERROR : COLOR_TEXT;  // red = late
-    const bool clock = mins > CLOCK_AFTER_MIN;  // far away: departure time instead of countdown
+    // Far away or cancelled: departure time instead of countdown (cancelled: the planned one).
+    const bool clock = mins > CLOCK_AFTER_MIN || d->cancelled;
     const lv_font_t *font = clock ? c->clock_font : c->font;
     char text[12];  // fits any int
 
@@ -373,7 +404,7 @@ static void overview_update(int64_t now, bool have_time)
     const board_row_cfg_t *cfg = &g_board_rows[s_ov_row];
     const board_dep_t *deps[BOARD_DETAIL_DEPS];
     // Everything still to come (min 0); the ones that can't be reached on foot are grey.
-    const int n = have_time ? board_next_deps(&s_snapshot[s_ov_row].dir[s_ov_dir], now, 0, deps, BOARD_DETAIL_DEPS)
+    const int n = have_time ? board_detail_deps(&s_snapshot[s_ov_row].dir[s_ov_dir], now, deps, BOARD_DETAIL_DEPS)
                             : 0;
     for (int k = 0; k < BOARD_DETAIL_DEPS; k++) {
         if (k >= n) {
@@ -394,10 +425,12 @@ static void overview_update(int64_t now, bool have_time)
             const lv_image_dsc_t *icon = vehicle_icon(cfg, deps[k]);
             // Late trains (ÖBB): "+N" in red on top of the dimmed icon, or on its own at the
             // right when the type is unknown. Not reachable: icon dimmed, "+N" grey.
-            const bool late = deps[k]->delay > 0;
+            // Cancelled: dimmed icon; one strike through time and icon (ov_strike_draw).
+            const bool cancelled = deps[k]->cancelled;
+            const bool late = deps[k]->delay > 0 && !cancelled;
             if (icon) {
                 lv_image_set_src(s_ov_train[k], icon);
-                lv_obj_set_style_image_opa(s_ov_train[k], late || unreachable ? ICON_DIM_OPA : LV_OPA_COVER, 0);
+                lv_obj_set_style_image_opa(s_ov_train[k], late || unreachable || cancelled ? ICON_DIM_OPA : LV_OPA_COVER, 0);
                 lv_obj_remove_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
             } else {
                 lv_obj_add_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
@@ -412,6 +445,10 @@ static void overview_update(int64_t now, bool have_time)
             }
         }
         lv_label_set_text(s_ov_dest[k], deps[k]->dest);
+        if (s_ov_cancelled[k] != deps[k]->cancelled) {
+            s_ov_cancelled[k] = deps[k]->cancelled;
+            lv_obj_invalidate(s_ov_item[k]);
+        }
         min_cell_set(&s_ov_cell[k], deps[k], now, unreachable, board_dep_to_airport(deps[k], cfg->airport_lines),
                      !cfg->hide_access);
     }
@@ -479,6 +516,8 @@ static void overview_open(size_t i)
         s_ov_line[k] = NULL;
         s_ov_train[k] = NULL;
         s_ov_delay[k] = NULL;
+        s_ov_cancelled[k] = false;
+        lv_obj_add_event_cb(item, ov_strike_draw, LV_EVENT_DRAW_POST, (void *)(intptr_t)k);
         if (cfg->src == TRANSIT_SRC_OEBB) {
             lv_obj_t *lb = plain_container(item);
             lv_obj_set_size(lb, 100, 46);

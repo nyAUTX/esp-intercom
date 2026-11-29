@@ -51,6 +51,7 @@ typedef struct {
     int8_t  barrier_free;           // 1 = low-floor / barrier-free, 0 = not, -1 = unknown (ÖBB)
     uint8_t vehicle;                // ÖBB train type (oebb_vehicle_t), 0 = unknown
     int16_t delay;                  // ÖBB: minutes late (real-time minus planned), 0 = on time
+    bool    cancelled;              // ÖBB: doesn't run (when = planned); only in the detail view
 } board_dep_t;
 
 typedef struct {
@@ -106,6 +107,9 @@ int board_next(const board_dir_data_t *d, int64_t now, int min_minutes,
  */
 int board_next_deps(const board_dir_data_t *d, int64_t now, int min_minutes,
                     const board_dep_t *out[], int max_out);
+
+/** Long-press detail view: everything still to come, including cancelled trains. */
+int board_detail_deps(const board_dir_data_t *d, int64_t now, const board_dep_t *out[], int max_out);
 
 /** Like board_next_deps, but only departures whose line starts with prefix (NULL/"" = all). */
 int board_next_deps_prefix(const board_dir_data_t *d, int64_t now, int min_minutes, const char *prefix,
