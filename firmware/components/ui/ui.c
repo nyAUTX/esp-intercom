@@ -125,15 +125,18 @@ static lv_obj_t *plain_container(lv_obj_t *parent)
     return o;
 }
 
-// Live data icon: Material Design "signal-variant", mirrored (radiating from the bottom-right
-// corner to the top-left, away from the number). Drawn as arcs at the MDI geometry
-// (24 grid: quarter disc r 4, rings r 8/12/16 two units wide), 1 unit = 1 px.
-#define RT_ICON 17  // box size; the arcs' centre is its bottom-right pixel
+// Live data icon: Material Design "signal-variant" without its outermost ring, mirrored:
+// radiating from the bottom-right corner to the top-left, away from the number. Drawn as
+// arcs at the MDI geometry (24 grid: quarter disc r 4, rings r 8/12 two units wide),
+// 1 unit = 1 px.
+#define RT_ICON 13  // box size; the arcs' centre is its bottom-right pixel
+#define RT_GAP  3   // between the icon's corner and the number (left of it)
+#define RT_LIFT 1   // icon top above the number's text box
 
 static void rt_icon_draw(lv_event_t *e)
 {
-    static const uint8_t radius[] = { 16, 12, 8, 4 };
-    static const uint8_t width[] = { 2, 2, 2, 4 };  // the last one is the filled quarter disc
+    static const uint8_t radius[] = { 12, 8, 4 };
+    static const uint8_t width[] = { 2, 2, 4 };  // the last one is the filled quarter disc
     lv_area_t a;
     lv_obj_get_coords(lv_event_get_target_obj(e), &a);
     lv_draw_arc_dsc_t d;
@@ -261,17 +264,17 @@ static void min_cell_set(min_cell_t *c, const board_dep_t *d, int64_t now, bool 
 
     if (d->realtime && !muted) {
         lv_obj_remove_flag(c->rt, LV_OBJ_FLAG_HIDDEN);
-        const int32_t icon_w = RT_ICON;
+        const int32_t icon_w = RT_ICON + RT_GAP - 1;
         // Left of the number or clock time, at its top - but never past the cell's left edge
         // (it would be clipped).
         const int32_t room = lv_obj_get_width(c->box) - icon_w;
-        const int32_t x = LV_MIN(inset + gw + 1, room);
+        const int32_t x = LV_MIN(inset + gw + RT_GAP, room + RT_GAP - 1);
         // Clearly no room beside the text (clock time in a narrow home-screen cell): a bit
         // higher, so the icon doesn't cover the first digit. A few px of overlap (wide numbers
         // like 20, 24, 40 in the 80 px cell) only touch the digit's side bearing: same height
         // as everywhere else, so the icon doesn't jump.
         const int32_t overlap = inset + gw + 1 - room;
-        lv_obj_align(c->rt, LV_ALIGN_TOP_RIGHT, -x, LV_MAX(0, top - (overlap > 6 ? 12 : 2)));
+        lv_obj_align(c->rt, LV_ALIGN_TOP_RIGHT, -x, LV_MAX(0, top - (overlap > 6 ? 12 : RT_LIFT)));
     } else {
         lv_obj_add_flag(c->rt, LV_OBJ_FLAG_HIDDEN);
     }
