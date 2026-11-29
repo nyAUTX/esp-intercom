@@ -77,7 +77,7 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-The board checks `api.github.com/repos/nyAUTX/esp-intercom/releases/latest` one minute after it gets online, then every hour. If the release tag is newer than the running version, it downloads `esp_intercom.bin` into the other OTA slot and restarts.
+The board checks one minute after it gets online, then every hour. It opens `github.com/nyAUTX/esp-intercom/releases/latest/download/esp_intercom.bin`, GitHub's stable link to the latest release, and reads only the image header with the version (the same pattern as ESP-IDF's `advanced_https_ota` example). If the version is newer than the running one, it keeps downloading into the other OTA slot and restarts. Otherwise it aborts after a few KB, before anything is written to flash. It doesn't use the GitHub API, which allows only 60 requests per hour per public IP.
 
 - **Image check:** the image must have the project name `esp_intercom`, and its version must equal the release tag. Anything else is rejected.
 - **Rollback:** the bootloader starts a new image once. The image stays only after it has reached GitHub over the network, which proves Wi-Fi and TLS still work. If it crashes first, or isn't online after 15 minutes, the board goes back to the previous firmware.

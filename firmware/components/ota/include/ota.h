@@ -1,11 +1,12 @@
 #pragma once
 
-// Self-update from the latest GitHub release (see .github/workflows/release.yml).
+// Self-update from the latest GitHub release (see .github/workflows/firmware.yml).
 //
-// A background task asks the GitHub API for the latest release of CONFIG_INTERCOM_OTA_REPO,
-// and if its tag (vX.Y.Z) is newer than the running firmware, downloads the release asset
-// esp_intercom.bin into the other OTA slot and restarts. The bootloader boots the new image
-// once; it becomes permanent only after it has reached GitHub over the network (proves
+// A background task opens github.com/<CONFIG_INTERCOM_OTA_REPO>/releases/latest/download/
+// esp_intercom.bin and reads only the image header. If its version (the release tag, vX.Y.Z)
+// is newer than the running firmware, it keeps downloading into the other OTA slot and
+// restarts; otherwise it aborts the download. No GitHub API, so no API rate limit.
+// The bootloader boots the new image once; it becomes permanent only after it has reached GitHub over the network (proves
 // Wi-Fi and TLS still work, so it can update itself again). If it crashes or never gets
 // there, the bootloader goes back to the previous firmware.
 //
