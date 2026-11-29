@@ -20,12 +20,15 @@
 #include "ha_mqtt.h"
 #include "ota.h"
 
+extern const lv_image_dsc_t img_cityjet_desiro;  // ui.c / img_cityjet_desiro.c
+
 static lv_obj_t *s_scr;           // main settings page
 static lv_obj_t *s_conn;          // "Verbindungen" page
 static lv_obj_t *s_home;
 static lv_obj_t *s_conn_summary;  // main page: one-line Wi-Fi / Home Assistant state
 static lv_obj_t *s_info;          // info popup (top layer), NULL when closed
 static lv_obj_t *s_ota_label;     // info popup: firmware version and update state
+static lv_obj_t *s_icons_img;     // train type switch: example icon, dimmed when off
 static lv_obj_t *s_wifi_status;
 static lv_obj_t *s_scan_btn;
 static lv_obj_t *s_scan_info;
@@ -666,6 +669,7 @@ bool ui_train_icons_enabled(void)
 static void on_train_icons_switch(lv_event_t *e)
 {
     s_train_icons = lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED) ? 1 : 0;
+    lv_obj_set_style_image_opa(s_icons_img, s_train_icons ? LV_OPA_COVER : LV_OPA_40, 0);
     nvs_handle_t h;
     if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_u8(h, "trainico", (uint8_t)s_train_icons);
@@ -790,6 +794,11 @@ static void ota_refresh(void)
     }
 }
 
+static void on_ota_auto_switch(lv_event_t *e)
+{
+    ota_set_auto(lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED));
+}
+
 static void on_ota_clicked(lv_event_t *e)
 {
     ota_check_now(true);  // installs a newer release, also over a development build
@@ -825,6 +834,17 @@ static void on_info_clicked(lv_event_t *e)
     lv_obj_set_width(s_ota_label, lv_pct(100));
     lv_label_set_long_mode(s_ota_label, LV_LABEL_LONG_MODE_WRAP);
     ota_refresh();
+
+    lv_obj_t *auto_row = plain_row(panel);
+    lv_obj_t *auto_sw = lv_switch_create(auto_row);
+    lv_obj_set_size(auto_sw, 96, 50);
+    lv_obj_set_style_bg_color(auto_sw, lv_color_hex(COLOR_ACCENT), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    if (ota_auto_enabled()) {
+        lv_obj_add_state(auto_sw, LV_STATE_CHECKED);
+    }
+    lv_obj_add_event_cb(auto_sw, on_ota_auto_switch, LV_EVENT_VALUE_CHANGED, NULL);
+    label(auto_row, g_ui_font.body, COLOR_TEXT, "Automatische Updates");
+
     lv_obj_t *row = plain_row(panel);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(row, 16, 0);
@@ -918,6 +938,9 @@ static void build_main(void)
     lv_obj_t *icons_sub = label(icons_txt, g_ui_font.small, COLOR_MUTED, "Cityjet in der S-Bahn-Übersicht");
     lv_obj_set_width(icons_sub, lv_pct(100));
     lv_label_set_long_mode(icons_sub, LV_LABEL_LONG_MODE_WRAP);
+    s_icons_img = lv_image_create(icons_row);  // what it looks like
+    lv_image_set_src(s_icons_img, &img_cityjet_desiro);
+    lv_obj_set_style_image_opa(s_icons_img, ui_train_icons_enabled() ? LV_OPA_COVER : LV_OPA_40, 0);
 
     // Menu.
     s_conn_summary = menu_entry(s_scr, "Verbindungen", "", on_conn_clicked);

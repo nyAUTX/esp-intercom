@@ -14,6 +14,7 @@
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "nvs.h"
 #include "cJSON.h"
 #include "net.h"
 #include "ota.h"
@@ -32,6 +33,7 @@ static SemaphoreHandle_t s_lock;
 static ota_status_t s_status;
 static TaskHandle_t s_task;
 static volatile bool s_force;                // next check installs even on a development build
+static volatile bool s_auto = true;          // install newer releases automatically (NVS "ota"/"auto")
 static bool s_pending_verify;                // running a fresh update that is not confirmed yet
 
 static void set_state(ota_state_t state, const char *latest, int progress)
@@ -59,6 +61,26 @@ ota_status_t ota_get_status(void)
 const char *ota_running_version(void)
 {
     return esp_app_get_description()->version;
+}
+
+bool ota_auto_enabled(void)
+{
+    return s_auto;
+}
+
+void ota_set_auto(bool on)
+{
+    s_auto = on;
+    nvs_handle_t h;
+    if (nvs_open("ota", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "auto", on ? 1 : 0);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    ESP_LOGI(TAG, "automatic updates %s", on ? "on" : "off");
+    if (on) {
+        ota_check_now(false);  // pick up a release that is already waiting
+    }
 }
 
 void ota_check_now(bool install)
@@ -247,13 +269,14 @@ static int check(void)
     }
     const char *running = ota_running_version();
     int next = CONFIG_INTERCOM_OTA_INTERVAL_MIN * 60;
-    if (ota_should_update(running, tag, force)) {
+    if ((force || s_auto) && ota_should_update(running, tag, force)) {
         if (install(url, tag) != ESP_OK) {
             set_state(OTA_STATE_FAILED, tag, 0);
             next = RETRY_S;
         }
     } else if (ota_should_update(running, tag, true)) {
-        ESP_LOGI(TAG, "release %s available (development build %s: install by hand)", tag, running);
+        ESP_LOGI(TAG, "release %s available (running %s, %s: install by hand)", tag, running,
+                 s_auto ? "development build" : "automatic updates off");
         set_state(OTA_STATE_AVAILABLE, tag, 0);
     } else {
         ESP_LOGI(TAG, "up to date (%s, latest release %s)", running, tag);
@@ -294,6 +317,13 @@ static void ota_task(void *arg)
 void ota_start(void)
 {
     s_lock = xSemaphoreCreateMutex();
+    nvs_handle_t h;
+    uint8_t v = 1;
+    if (nvs_open("ota", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "auto", &v);
+        nvs_close(h);
+    }
+    s_auto = v != 0;
     const esp_partition_t *running = esp_ota_get_running_partition();
     esp_ota_img_states_t state;
     if (esp_ota_get_state_partition(running, &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY) {

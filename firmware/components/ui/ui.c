@@ -317,6 +317,8 @@ static void overview_update(int64_t now, bool have_time)
             continue;
         }
         lv_obj_remove_flag(s_ov_item[k], LV_OBJ_FLAG_HIDDEN);
+        // Can't be reached on foot any more: time, train icon and delay greyed out.
+        const bool unreachable = deps[k]->when - now < (int64_t)g_board_min_minutes * 60;
         if (s_ov_line[k]) {
             // S-Bahn lines in the row colour, regional trains (REX ...) in OEBB red.
             const bool sbahn = deps[k]->line[0] == 'S';
@@ -336,19 +338,20 @@ static void overview_update(int64_t now, bool have_time)
             const bool show_delay = late && (icon == NULL || (mono_s() / DELAY_SWAP_S) % 2 == 1);
             if (icon && !show_delay) {
                 lv_image_set_src(s_ov_train[k], icon);
+                lv_obj_set_style_image_opa(s_ov_train[k], unreachable ? LV_OPA_40 : LV_OPA_COVER, 0);
                 lv_obj_remove_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
             } else {
                 lv_obj_add_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
             }
             if (show_delay) {
                 lv_label_set_text_fmt(s_ov_delay[k], "+%d", deps[k]->delay);
+                lv_obj_set_style_text_color(s_ov_delay[k], lv_color_hex(unreachable ? COLOR_MUTED : COLOR_ERROR), 0);
                 lv_obj_remove_flag(s_ov_delay[k], LV_OBJ_FLAG_HIDDEN);
             } else {
                 lv_obj_add_flag(s_ov_delay[k], LV_OBJ_FLAG_HIDDEN);
             }
         }
         lv_label_set_text(s_ov_dest[k], deps[k]->dest);
-        const bool unreachable = deps[k]->when - now < (int64_t)g_board_min_minutes * 60;
         min_cell_set(&s_ov_cell[k], deps[k], now, unreachable, board_dep_to_airport(deps[k], cfg->airport_lines),
                      !cfg->hide_access);
     }
@@ -433,12 +436,13 @@ static void overview_open(size_t i)
         // Clock times in the same font as the minutes; wide enough for "17:51" plus the live icon.
         min_cell_create(&s_ov_cell[k], item, g_ui_font.label, g_ui_font.label, 116, 62, -3);
 
-        if (cfg->src == TRANSIT_SRC_OEBB) {
-            // Far right, after the minutes: train type icon and/or delay (fixed-width slot,
-            // right-aligned). Narrower when the icons are switched off: only "+N" goes there.
+        if (cfg->src == TRANSIT_SRC_OEBB && ui_train_icons_enabled()) {
+            // Far right, after the minutes: train type icon, alternating with "+N" when late
+            // (fixed-width slot, right-aligned). Icons off: no slot, the minutes stay at the
+            // right edge and a delay shows only as the red time.
             lv_obj_t *slot = plain_container(item);
             const int32_t icon_w = LV_MAX(img_cityjet_doppelstock.header.w, img_cityjet_desiro.header.w);
-            lv_obj_set_size(slot, ui_train_icons_enabled() ? icon_w : 72, 46);
+            lv_obj_set_size(slot, icon_w, 46);
             s_ov_train[k] = lv_image_create(slot);
             lv_obj_align(s_ov_train[k], LV_ALIGN_RIGHT_MID, 0, 0);
             lv_obj_add_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
