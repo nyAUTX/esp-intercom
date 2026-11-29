@@ -52,7 +52,12 @@ jobs:
           # One image for a first flash over USB (bootloader + partitions + app):
           #   esptool.py --chip esp32p4 write_flash 0x0 esp_intercom_full.bin
           idf.py merge-bin -o esp_intercom_full.bin
-          grep -o '"project_version": "[^"]*"' build/project_description.json
+          ver=$(python -c "import json; print(json.load(open('build/project_description.json'))['project_version'])")
+          echo "Firmware version: $ver"
+          if [ -n "${FW_VERSION:-}" ] && [ "$ver" != "$FW_VERSION" ]; then
+            echo "::error::Built version $ver does not match the tag $FW_VERSION"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
