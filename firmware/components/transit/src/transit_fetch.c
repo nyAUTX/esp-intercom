@@ -207,6 +207,22 @@ static bool fetch_wl(void)
             if (g_board_rows[r].src == TRANSIT_SRC_WL && g_board_rows[r].dir[d].wl_tt_dir) {
                 board_dir_append_later(&s_tmp[r].dir[d], &s_sched[r].dir[d], time(NULL));
             }
+#if CONFIG_TRANSIT_MOCK_DISRUPTIONS
+            // Testing: towards Bruno-Marek-Allee only one departure, 60 minutes after the first
+            // update (fixed from then on). The row shows "Nächste Abfahrt" and the time for the
+            // first 10 minutes, then counts down from 50 (tap the O row for that direction).
+            if (g_board_rows[r].src == TRANSIT_SRC_WL && strstr(g_board_rows[r].dir[d].label, "Bruno")) {
+                static int64_t s_mock_at;  // set once
+                if (s_mock_at == 0) {
+                    s_mock_at = (int64_t)time(NULL) + 60 * 60;
+                }
+                board_dir_data_t *m = &s_tmp[r].dir[d];
+                char line[BOARD_LINE_LEN];
+                strlcpy(line, m->count ? m->deps[0].line : "O", sizeof(line));
+                board_dir_clear(m);
+                board_dir_add(m, s_mock_at, true, line, "Bruno-Marek-Allee", 1);
+            }
+#endif
         }
     }
 
@@ -235,13 +251,20 @@ typedef struct {
 
 static int s_oebb_count;     // departures in the last update (all products), for the log
 static int s_oebb_realtime;  // ... of which with live data
+static int s_oebb_cancelled; // ... and cancelled
+#if CONFIG_TRANSIT_MOCK_DISRUPTIONS
+#define MOCK_NOTE " - MOCK: 2nd cancelled, 3rd +4 min; O to Bruno-Marek-Allee: one departure at start + 60 min"
+#else
+#define MOCK_NOTE ""
+#endif
 
 static void oebb_on_dep(void *ctx, const char *product, const char *dest, int64_t when, bool realtime,
-                        int delay_min, int vehicle)
+                        int delay_min, bool cancelled, int vehicle)
 {
     const oebb_ctx_t *c = ctx;
     s_oebb_count++;
     s_oebb_realtime += realtime;
+    s_oebb_cancelled += cancelled;
     for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
         const board_row_cfg_t *cfg = &g_board_rows[r];
         if (cfg->src != TRANSIT_SRC_OEBB || !board_product_matches(product, cfg->line_match)) {
@@ -255,6 +278,7 @@ static void oebb_on_dep(void *ctx, const char *product, const char *dest, int64_
                 if (dep) {
                     dep->vehicle = (uint8_t)vehicle;  // shown in the long-press overview
                     dep->delay = (int16_t)(delay_min > 0 ? delay_min : 0);  // early counts as on time
+                    dep->cancelled = cancelled;
                 }
             }
         }
@@ -271,7 +295,7 @@ static bool fetch_oebb(void)
     bool dir_ok[MAX_ROWS][BOARD_DIRS] = { 0 };
 
     memset(s_tmp, 0, sizeof(*s_tmp) * MAX_ROWS);
-    s_oebb_count = s_oebb_realtime = 0;
+    s_oebb_count = s_oebb_realtime = s_oebb_cancelled = 0;
     for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
         if (g_board_rows[r].src != TRANSIT_SRC_OEBB) {
             continue;
@@ -335,6 +359,20 @@ static bool fetch_oebb(void)
     for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
         for (int d = 0; d < BOARD_DIRS; d++) {
             if (dir_ok[r][d]) {
+#if CONFIG_TRANSIT_MOCK_DISRUPTIONS
+                // Testing: 2nd departure cancelled, 3rd 4 minutes late (menuconfig option).
+                board_dir_data_t *m = &s_tmp[r].dir[d];
+                if (m->count > 1) {
+                    m->deps[1].cancelled = true;
+                    m->deps[1].realtime = false;
+                    m->deps[1].delay = 0;
+                }
+                if (m->count > 2 && !m->deps[2].cancelled) {
+                    m->deps[2].when += 4 * 60;
+                    m->deps[2].delay += 4;
+                    m->deps[2].realtime = true;
+                }
+#endif
                 // Fallback data has no train types: keep the ones the previous update had.
                 board_dir_keep_vehicles(&s_tmp[r].dir[d], &s_rows[r].dir[d]);
                 s_rows[r].dir[d] = s_tmp[r].dir[d];  // keep old data for failed directions
@@ -346,8 +384,9 @@ static bool fetch_oebb(void)
     }
     xSemaphoreGive(s_lock);
     if (any_ok) {
-        ESP_LOGI(TAG, "OEBB: updated (%s), %d departures, %d live", all_ok ? "all directions" : "partial",
-                 s_oebb_count, s_oebb_realtime);
+        ESP_LOGI(TAG, "OEBB: updated (%s), %d departures, %d live, %d cancelled%s",
+                 all_ok ? "all directions" : "partial", s_oebb_count, s_oebb_realtime, s_oebb_cancelled,
+                 MOCK_NOTE);
     }
     return all_ok;
 }

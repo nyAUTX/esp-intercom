@@ -31,13 +31,45 @@ extern const lv_image_dsc_t img_sbahn_80;     // generated from assets/S-Bahn_Au
 extern const lv_image_dsc_t img_airplane_22;  // generated from assets/airplane.svg
 extern const lv_image_dsc_t img_cityjet_desiro;       // assets/cityjet_desiro.png (tools/png_to_lvgl.py)
 extern const lv_image_dsc_t img_cityjet_doppelstock;  // assets/cityjet_doppelstock.png
+extern const lv_image_dsc_t img_wien_type_u;          // assets/wien_type_u.png: U-Bahn type U (not step-free)
+extern const lv_image_dsc_t img_wien_type_x;          // assets/wien_type_x.png: U-Bahn type X (step-free)
+
+// Rows with a vehicle type icon in the long-press overview: ÖBB (Cityjet types) and the
+// U-Bahn lines (type U / type X from the WL step-free flag).
+static bool row_has_vehicle_icons(const board_row_cfg_t *cfg)
+{
+    return cfg->src == TRANSIT_SRC_OEBB || (cfg->src == TRANSIT_SRC_WL && cfg->badge[0] == 'U');
+}
+
+// The row's icons switched on in the settings (S-Bahn and U-Bahn separately).
+static bool row_icons_enabled(const board_row_cfg_t *cfg)
+{
+    return cfg->src == TRANSIT_SRC_OEBB ? ui_sbahn_icons_enabled() : ui_ubahn_icons_enabled();
+}
+
+// Icon for one departure, NULL = none (icons off, type unknown, e.g. WL timetable entries).
+static const lv_image_dsc_t *vehicle_icon(const board_row_cfg_t *cfg, const board_dep_t *d)
+{
+    if (!row_has_vehicle_icons(cfg) || !row_icons_enabled(cfg)) {
+        return NULL;
+    }
+    if (cfg->src == TRANSIT_SRC_OEBB) {
+        // Ruhezone -> double-deck Cityjet, otherwise Cityjet Desiro ML (see oebb_parse_mgate).
+        return d->vehicle == OEBB_VEHICLE_CITYJET_DOPPELSTOCK ? &img_cityjet_doppelstock
+               : d->vehicle == OEBB_VEHICLE_CITYJET_DESIRO    ? &img_cityjet_desiro
+                                                              : NULL;
+    }
+    // WL: step-free ("_" under the time) = type X, not step-free ("." under the time) = type U.
+    return d->barrier_free == 1 ? &img_wien_type_x : d->barrier_free == 0 ? &img_wien_type_u : NULL;
+}
 
 #define MAX_ROWS         8
 #define MANUAL_DIR_S     (30 * 60)  // a direction chosen by tapping is kept this long
 #define STALE_AFTER_S    300        // data older than this is greyed out
-#define CLOCK_AFTER_MIN  45         // further away: clock time ("16:25") instead of minutes
+#define CLOCK_AFTER_MIN  45         // detail view: further away = clock time ("16:25") instead of minutes
+#define ROW_MAX_MIN      50         // home screen rows: minutes only, up to this far away
 #define OVERVIEW_CLOSE_S (30 * 60)
-#define DELAY_SWAP_S     5          // overview: train icon and "+N" delay alternate this often  // long-press overview closes by itself after 30 minutes
+#define ICON_DIM_OPA     LV_OPA_30  // overview: train icon behind a "+N" delay, or not reachable  // long-press overview closes by itself after 30 minutes
 
 // --------------------------------------------------------------------------
 // Minute cell: number (or "*" when departing now), low-floor marker below it
@@ -52,6 +84,7 @@ typedef struct {
     lv_obj_t *plane;  // airport train: aeroplane icon at the number's bottom-left
     const lv_font_t *font;
     const lv_font_t *clock_font;  // smaller font for clock times ("16:25"), so they fit the cell
+    int clock_after;              // minutes; further away: clock time (cancelled trains: always)
     int32_t h;        // cell height
     int32_t num_y;    // vertical offset of the number from centre
 } min_cell_t;
@@ -60,7 +93,9 @@ typedef struct {
     lv_obj_t  *row;
     lv_obj_t  *label;
     min_cell_t cell[BOARD_SHOW_DEPS];
-    lv_obj_t  *empty;
+    lv_obj_t  *empty;       // instead of the times: two lines, right-aligned
+    lv_obj_t  *empty_title; //   "Nächste Abfahrt" / "keine Abfahrten" (small, grey)
+    lv_obj_t  *empty_time;  //   "22:31" (minutes font, white; hidden for "keine Abfahrten")
     int        base;        // default direction right now: 0, or 1 while direction 0 has no departures
     int        manual_dir;  // direction chosen by tapping, -1 = none (follow base)
     int64_t    manual_at;   // monotonic seconds of the tap; expires after MANUAL_DIR_S
@@ -85,8 +120,37 @@ static lv_obj_t *s_ov_item[BOARD_DETAIL_DEPS];
 static lv_obj_t *s_ov_line[BOARD_DETAIL_DEPS];
 static lv_obj_t *s_ov_train[BOARD_DETAIL_DEPS];  // train type image (ÖBB rows)
 static lv_obj_t *s_ov_delay[BOARD_DETAIL_DEPS];  // "+N" minutes late, red (ÖBB rows)
-static lv_obj_t *s_ov_dest[BOARD_DETAIL_DEPS];
+static bool s_ov_cancelled[BOARD_DETAIL_DEPS];   // row shows a cancelled train: one strike line
 static min_cell_t s_ov_cell[BOARD_DETAIL_DEPS];
+
+// Cancelled train: one red line through the time and the train icon (drawn on top of the row,
+// at the height where a strike-through of the time would be).
+static void ov_strike_draw(lv_event_t *e)
+{
+    const int k = (int)(intptr_t)lv_event_get_user_data(e);
+    if (!s_ov_cancelled[k]) {
+        return;
+    }
+    const lv_obj_t *num = s_ov_cell[k].num;
+    const lv_font_t *font = lv_obj_get_style_text_font(num, 0);
+    lv_area_t t, end;
+    lv_obj_get_coords(num, &t);
+    end = t;
+    if (s_ov_train[k] && !lv_obj_has_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_get_coords(s_ov_train[k], &end);
+    }
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.color = lv_color_hex(COLOR_ERROR);
+    d.width = 4;
+    d.round_start = 1;
+    d.round_end = 1;
+    d.p1.x = t.x1 - 4;
+    d.p2.x = end.x2 + 2;
+    d.p1.y = d.p2.y = t.y1 + (font->line_height - font->base_line) / 2 + 2;
+    lv_draw_line(lv_event_get_layer(e), &d);
+}
+static lv_obj_t *s_ov_dest[BOARD_DETAIL_DEPS];
 static lv_obj_t *s_ov_empty;
 
 static const char *const WEEKDAY[] = { "Sonntag", "Montag", "Dienstag", "Mittwoch",
@@ -171,6 +235,7 @@ static void min_cell_create(min_cell_t *c, lv_obj_t *parent, const lv_font_t *fo
     lv_obj_set_size(c->box, w, h);
     c->font = font;
     c->clock_font = clock_font;
+    c->clock_after = CLOCK_AFTER_MIN;
     c->h = h;
     c->num_y = num_y;
 
@@ -195,8 +260,10 @@ static void min_cell_set(min_cell_t *c, const board_dep_t *d, int64_t now, bool 
                          bool show_access)
 {
     const int mins = (int)((d->when - now) / 60);
+    muted |= d->cancelled;  // cancelled: grey (the detail view strikes time + icon through)
     const uint32_t color = muted ? COLOR_MUTED : d->delay > 0 ? COLOR_ERROR : COLOR_TEXT;  // red = late
-    const bool clock = mins > CLOCK_AFTER_MIN;  // far away: departure time instead of countdown
+    // Far away or cancelled: departure time instead of countdown (cancelled: the planned one).
+    const bool clock = mins > c->clock_after || d->cancelled;
     const lv_font_t *font = clock ? c->clock_font : c->font;
     char text[12];  // fits any int
 
@@ -342,7 +409,7 @@ static void overview_update(int64_t now, bool have_time)
     const board_row_cfg_t *cfg = &g_board_rows[s_ov_row];
     const board_dep_t *deps[BOARD_DETAIL_DEPS];
     // Everything still to come (min 0); the ones that can't be reached on foot are grey.
-    const int n = have_time ? board_next_deps(&s_snapshot[s_ov_row].dir[s_ov_dir], now, 0, deps, BOARD_DETAIL_DEPS)
+    const int n = have_time ? board_detail_deps(&s_snapshot[s_ov_row].dir[s_ov_dir], now, deps, BOARD_DETAIL_DEPS)
                             : 0;
     for (int k = 0; k < BOARD_DETAIL_DEPS; k++) {
         if (k >= n) {
@@ -360,31 +427,33 @@ static void overview_update(int64_t now, bool have_time)
                                       lv_color_hex(sbahn ? cfg->badge_bg : COLOR_OEBB_RED), 0);
         }
         if (s_ov_train[k]) {
-            // Ruhezone -> double-deck Cityjet, otherwise Cityjet Desiro ML (see oebb_parse_mgate).
-            const lv_image_dsc_t *icon = !ui_train_icons_enabled() ? NULL
-                                         : deps[k]->vehicle == OEBB_VEHICLE_CITYJET_DOPPELSTOCK ? &img_cityjet_doppelstock
-                                         : deps[k]->vehicle == OEBB_VEHICLE_CITYJET_DESIRO      ? &img_cityjet_desiro
-                                                                                                 : NULL;
-            // Late trains: "+N" in red - alternating with the icon every DELAY_SWAP_S seconds,
-            // or all the time when there is no icon.
-            const bool late = deps[k]->delay > 0;
-            const bool show_delay = late && (icon == NULL || (mono_s() / DELAY_SWAP_S) % 2 == 1);
-            if (icon && !show_delay) {
+            const lv_image_dsc_t *icon = vehicle_icon(cfg, deps[k]);
+            // Late trains (ÖBB): "+N" in red on top of the dimmed icon, or on its own at the
+            // right when the type is unknown. Not reachable: icon dimmed, "+N" grey.
+            // Cancelled: dimmed icon; one strike through time and icon (ov_strike_draw).
+            const bool cancelled = deps[k]->cancelled;
+            const bool late = deps[k]->delay > 0 && !cancelled;
+            if (icon) {
                 lv_image_set_src(s_ov_train[k], icon);
-                lv_obj_set_style_image_opa(s_ov_train[k], unreachable ? LV_OPA_40 : LV_OPA_COVER, 0);
+                lv_obj_set_style_image_opa(s_ov_train[k], late || unreachable || cancelled ? ICON_DIM_OPA : LV_OPA_COVER, 0);
                 lv_obj_remove_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
             } else {
                 lv_obj_add_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
             }
-            if (show_delay) {
+            if (late) {
                 lv_label_set_text_fmt(s_ov_delay[k], "+%d", deps[k]->delay);
                 lv_obj_set_style_text_color(s_ov_delay[k], lv_color_hex(unreachable ? COLOR_MUTED : COLOR_ERROR), 0);
+                lv_obj_align(s_ov_delay[k], icon ? LV_ALIGN_CENTER : LV_ALIGN_RIGHT_MID, 0, 0);  // the icon fills the slot
                 lv_obj_remove_flag(s_ov_delay[k], LV_OBJ_FLAG_HIDDEN);
             } else {
                 lv_obj_add_flag(s_ov_delay[k], LV_OBJ_FLAG_HIDDEN);
             }
         }
         lv_label_set_text(s_ov_dest[k], deps[k]->dest);
+        if (s_ov_cancelled[k] != deps[k]->cancelled) {
+            s_ov_cancelled[k] = deps[k]->cancelled;
+            lv_obj_invalidate(s_ov_item[k]);
+        }
         min_cell_set(&s_ov_cell[k], deps[k], now, unreachable, board_dep_to_airport(deps[k], cfg->airport_lines),
                      !cfg->hide_access);
     }
@@ -452,6 +521,8 @@ static void overview_open(size_t i)
         s_ov_line[k] = NULL;
         s_ov_train[k] = NULL;
         s_ov_delay[k] = NULL;
+        s_ov_cancelled[k] = false;
+        lv_obj_add_event_cb(item, ov_strike_draw, LV_EVENT_DRAW_POST, (void *)(intptr_t)k);
         if (cfg->src == TRANSIT_SRC_OEBB) {
             lv_obj_t *lb = plain_container(item);
             lv_obj_set_size(lb, 100, 46);
@@ -469,12 +540,14 @@ static void overview_open(size_t i)
         // Clock times in the same font as the minutes; wide enough for "17:51" plus the live icon.
         min_cell_create(&s_ov_cell[k], item, g_ui_font.label, g_ui_font.label, 116, 62, -3);
 
-        if (cfg->src == TRANSIT_SRC_OEBB && ui_train_icons_enabled()) {
-            // Far right, after the minutes: train type icon, alternating with "+N" when late
-            // (fixed-width slot, right-aligned). Icons off: no slot, the minutes stay at the
-            // right edge and a delay shows only as the red time.
+        if (row_has_vehicle_icons(cfg) && row_icons_enabled(cfg)) {
+            // Far right, after the minutes: vehicle type icon, with "+N" on top when late
+            // (ÖBB; fixed-width slot, right-aligned). Icons off: no slot, the minutes stay at
+            // the right edge and a delay shows only as the red time.
             lv_obj_t *slot = plain_container(item);
-            const int32_t icon_w = LV_MAX(img_cityjet_doppelstock.header.w, img_cityjet_desiro.header.w);
+            const int32_t icon_w = cfg->src == TRANSIT_SRC_OEBB
+                                       ? LV_MAX(img_cityjet_doppelstock.header.w, img_cityjet_desiro.header.w)
+                                       : LV_MAX(img_wien_type_u.header.w, img_wien_type_x.header.w);
             lv_obj_set_size(slot, icon_w, 46);
             s_ov_train[k] = lv_image_create(slot);
             lv_obj_align(s_ov_train[k], LV_ALIGN_RIGHT_MID, 0, 0);
@@ -557,9 +630,17 @@ static void build_row(lv_obj_t *parent, size_t i)
         // Fixed-width cell, number right-aligned in it: keeps the three times evenly spaced and
         // leaves room for the live / aeroplane icons left of two-digit numbers.
         min_cell_create(&r->cell[k], r->row, g_ui_font.minutes, g_ui_font.small, 80, 110, -4);
+        r->cell[k].clock_after = ROW_MAX_MIN;  // rows only show departures up to here: always minutes
     }
 
-    r->empty = text_label(r->row, g_ui_font.small, COLOR_MUTED, "keine Abfahrten");
+    r->empty = plain_container(r->row);
+    lv_obj_set_size(r->empty, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(r->empty, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(r->empty, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_row(r->empty, 0, 0);
+    r->empty_title = text_label(r->empty, g_ui_font.small, COLOR_MUTED, "keine Abfahrten");
+    r->empty_time = text_label(r->empty, g_ui_font.minutes, COLOR_TEXT, "");
+    lv_obj_add_flag(r->empty_time, LV_OBJ_FLAG_HIDDEN);
 
     r->base = 0;
     r->manual_dir = -1;
@@ -588,8 +669,14 @@ static void update_row(size_t i, const board_row_data_t *data, int64_t now, bool
     const int n = have_time ? board_next_deps_prefix(&data->dir[r->dir], now, g_board_min_minutes,
                                                      g_board_rows[i].row_prefix, deps, BOARD_SHOW_DEPS)
                             : 0;
+    // The row shows minutes only: departures more than ROW_MAX_MIN away are left out
+    // (the detail view has them, with their clock time beyond CLOCK_AFTER_MIN).
+    int shown = 0;
+    while (shown < n && (deps[shown]->when - now) / 60 <= ROW_MAX_MIN) {
+        shown++;
+    }
     for (int k = 0; k < BOARD_SHOW_DEPS; k++) {
-        if (k < n) {
+        if (k < shown) {
             lv_obj_remove_flag(r->cell[k].box, LV_OBJ_FLAG_HIDDEN);
             min_cell_set(&r->cell[k], deps[k], now, stale,
                          board_dep_to_airport(deps[k], g_board_rows[i].airport_lines),
@@ -598,9 +685,30 @@ static void update_row(size_t i, const board_row_data_t *data, int64_t now, bool
             lv_obj_add_flag(r->cell[k].box, LV_OBJ_FLAG_HIDDEN);
         }
     }
-    if (n > 0) {
+    if (shown > 0) {
         lv_obj_add_flag(r->empty, LV_OBJ_FLAG_HIDDEN);
     } else {
+        // Nothing within ROW_MAX_MIN: when the next one goes (two lines: "Nächste Abfahrt",
+        // then the time in the minutes font), or that there is none.
+        const char *title = "keine Abfahrten";
+        if (n > 0) {
+            const time_t t = (time_t)deps[0]->when;
+            struct tm tm;
+            localtime_r(&t, &tm);
+            char hhmm[8];
+            snprintf(hhmm, sizeof(hhmm), "%d:%02d", tm.tm_hour, tm.tm_min);
+            if (strcmp(lv_label_get_text(r->empty_time), hhmm) != 0) {
+                lv_label_set_text(r->empty_time, hhmm);
+            }
+            lv_obj_set_style_text_color(r->empty_time, lv_color_hex(stale ? COLOR_MUTED : COLOR_TEXT), 0);
+            lv_obj_remove_flag(r->empty_time, LV_OBJ_FLAG_HIDDEN);
+            title = "Nächste Abfahrt";
+        } else {
+            lv_obj_add_flag(r->empty_time, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (strcmp(lv_label_get_text(r->empty_title), title) != 0) {
+            lv_label_set_text(r->empty_title, title);
+        }
         lv_obj_remove_flag(r->empty, LV_OBJ_FLAG_HIDDEN);
     }
 
