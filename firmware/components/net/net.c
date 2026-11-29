@@ -1,6 +1,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <time.h>
+#include <sys/time.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/timers.h"
@@ -14,14 +15,27 @@
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
 #include "esp_sntp.h"
+#include "esp_http_client.h"
+#include "esp_crt_bundle.h"
 #include "nvs.h"
 #include "net.h"
+#include "http_date.h"
 
 static const char *TAG = "net";
 
 #define NVS_NS        "wifi_cfg"
 #define NVS_KEY_SSID  "ssid"
 #define NVS_KEY_PASS  "pass"
+
+// Getting the time on a lossy link: three NTP servers (the first that answers wins), a new
+// attempt every TIME_RETRY_S while there is no time yet (SNTP itself backs off to 2.5 min),
+// and after TIME_HTTP_AFTER_S connected without NTP, the Date header of an HTTPS response.
+// TLS works without the time here (certificate dates are not checked).
+#define NTP_SERVER_2       "time.cloudflare.com"
+#define NTP_SERVER_3       "time.google.com"
+#define TIME_RETRY_S       15
+#define TIME_HTTP_AFTER_S  30
+#define TIME_HTTP_URL      "https://www.wienerlinien.at/"  // any HTTPS server will do; one we use anyway
 
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static net_status_t s_status = { .state = NET_STATE_UNCONFIGURED };
@@ -260,7 +274,70 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 static void on_time_sync(struct timeval *tv)
 {
     s_time_synced = true;
-    ESP_LOGI(TAG, "time synchronised");
+    ESP_LOGI(TAG, "time synchronised (NTP)");
+}
+
+// ---------------------------------------------------------------------------
+// Time fallback: HTTP Date header
+// ---------------------------------------------------------------------------
+
+static esp_err_t on_date_header(esp_http_client_event_t *e)
+{
+    int64_t utc;
+    if (e->event_id == HTTP_EVENT_ON_HEADER && strcasecmp(e->header_key, "Date") == 0 && !s_time_synced &&
+        http_date_parse(e->header_value, &utc)) {
+        const struct timeval tv = { .tv_sec = (time_t)utc };
+        settimeofday(&tv, NULL);
+        s_time_synced = true;
+        ESP_LOGW(TAG, "time from the HTTP Date header of %s (NTP not reachable; refines later)", TIME_HTTP_URL);
+    }
+    return ESP_OK;
+}
+
+static void time_from_http(void)
+{
+    esp_http_client_config_t cfg = {
+        .url = TIME_HTTP_URL,
+        .method = HTTP_METHOD_HEAD,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .timeout_ms = 10000,
+        .event_handler = on_date_header,
+        .disable_auto_redirect = true,  // the first response already has a Date header
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&cfg);
+    if (client) {
+        esp_err_t err = esp_http_client_perform(client);
+        if (err != ESP_OK && !s_time_synced) {
+            ESP_LOGW(TAG, "time from HTTP failed: %s", esp_err_to_name(err));
+        }
+        esp_http_client_cleanup(client);
+    }
+}
+
+// Runs until the clock is set once, then ends (the time survives software restarts and
+// Wi-Fi reconnects; SNTP keeps it right from then on).
+static void time_task(void *arg)
+{
+    int64_t connected_since = 0;
+    while (!s_time_synced) {
+        vTaskDelay(pdMS_TO_TICKS(TIME_RETRY_S * 1000));
+        if (s_time_synced) {
+            break;
+        }
+        if (net_get_status().state != NET_STATE_CONNECTED) {
+            connected_since = 0;
+            continue;
+        }
+        const int64_t now_s = esp_timer_get_time() / 1000000;
+        if (connected_since == 0) {
+            connected_since = now_s;
+        }
+        esp_sntp_restart();  // next NTP attempt right away instead of after the back-off
+        if (now_s - connected_since >= TIME_HTTP_AFTER_S) {
+            time_from_http();
+        }
+    }
+    vTaskDelete(NULL);
 }
 
 // ---------------------------------------------------------------------------
@@ -467,9 +544,11 @@ esp_err_t net_start(void)
         ESP_LOGW(TAG, "could not disable Wi-Fi power save: %s", esp_err_to_name(ps_err));
     }
 
-    esp_sntp_config_t sntp_cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG(CONFIG_INTERCOM_NTP_SERVER);
+    esp_sntp_config_t sntp_cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG_MULTIPLE(
+        3, ESP_SNTP_SERVER_LIST(CONFIG_INTERCOM_NTP_SERVER, NTP_SERVER_2, NTP_SERVER_3));
     sntp_cfg.sync_cb = on_time_sync;
     ESP_RETURN_ON_ERROR(esp_netif_sntp_init(&sntp_cfg), TAG, "sntp init");
+    xTaskCreate(time_task, "net_time", 6144, NULL, 2, NULL);  // ends once the time is set
 
     return ESP_OK;
 }

@@ -160,6 +160,7 @@ State changes made on the device (bell, brightness, labels) are sent right away 
 - The ESP32-C6 is **2.4 GHz only**. It runs without power saving, on 802.11b/g/n with 20 MHz channels (`esp-intercom → Connect without Wi-Fi 6`, default on).
 - The log shows the access point on connect (`channel, RSSI, 11n, power save off`); each network search in Settings logs all access points with their channel (searches time out after 10 s). Settings shows the signal strength; Home Assistant gets it every minute.
 - If departures and MQTT keep timing out despite a good signal, the 2.4 GHz network itself is the problem: e.g. a repeater with a weak link to the main router, or a crowded channel. Check with a phone on the same 2.4 GHz network.
+- **Time:** SNTP asks `pool.ntp.org` (menuconfig: esp-intercom → NTP server), `time.cloudflare.com` and `time.google.com`, and the first answer wins. Until the clock is set for the first time, the board tries again every 15 s. After 30 s online without an NTP answer, it takes the time from the `Date` header of an HTTPS request to wienerlinien.at; NTP corrects it later. The board keeps its clock in UTC. Local time, including the switch to and from summer time, comes from the time zone rule (esp-intercom → POSIX timezone, `CET-1CEST,M3.5.0,M10.5.0/3`). The clock survives software restarts such as OTA updates, but not a reset or power cut.
 
 ## Memory
 
