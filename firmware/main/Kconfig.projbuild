@@ -1,0 +1,55 @@
+menu "esp-intercom"
+
+    config INTERCOM_WIFI_SSID
+        string "Wi-Fi SSID"
+        default ""
+        help
+            Stored only in the local (git-ignored) sdkconfig. Moves to
+            NVS-based provisioning in milestone M8.
+
+    config INTERCOM_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+
+    config INTERCOM_TZ
+        string "POSIX timezone"
+        default "CET-1CEST,M3.5.0,M10.5.0/3"
+
+    config INTERCOM_NTP_SERVER
+        string "NTP server"
+        default "pool.ntp.org"
+
+    config INTERCOM_WIFI_NO_11AX
+        bool "Connect without Wi-Fi 6 (802.11ax)"
+        default y
+        help
+            Use 802.11b/g/n only. With some Wi-Fi 6 routers the ESP32-C6 stayed associated
+            but most TCP connections timed out in 11ax mode.
+
+    config INTERCOM_OTA_ENABLE
+        bool "Update automatically from GitHub releases"
+        default y
+        help
+            Checks the latest release of INTERCOM_OTA_REPO and installs it when it is newer
+            than a running release build (development builds only by hand, from the Info
+            popup in the settings).
+
+    config INTERCOM_OTA_REPO
+        string "GitHub repository (owner/name) with the firmware releases"
+        default "nyAUTX/esp-intercom"
+        depends on INTERCOM_OTA_ENABLE
+
+    config INTERCOM_OTA_INTERVAL_MIN
+        int "Minutes between update checks"
+        default 60
+        range 10 1440
+        depends on INTERCOM_OTA_ENABLE
+
+    config INTERCOM_HEAP_MONITOR
+        bool "Log heap usage (internal / DMA / PSRAM)"
+        default y
+        help
+            Logs free memory at start-up milestones, every 2 s for the first
+            90 s and then every minute.
+
+endmenu

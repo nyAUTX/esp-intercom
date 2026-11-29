@@ -1,0 +1,180 @@
+# esp-intercom firmware
+
+ESP-IDF v5.5 project for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5. See [../docs/PLAN.md](../docs/PLAN.md) for the full design.
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `main/` | `app_main`: start-up order (safe I/O, NVS, display, network) |
+| `components/fermax_io/` | Fermax 4+N interface: door opener, buzzer mute, hook, call detect |
+| `components/net/` | Wi-Fi through the ESP32-C6 (esp_hosted / esp_wifi_remote), SNTP, timezone |
+| `components/transit/` | Wiener Linien + ÖBB fetching, parsers, board model, station config (`src/board_config.c`) |
+| `components/ui/` | LVGL screens: clock, departure board, door/bell and Home Assistant buttons, settings |
+| `components/ambient/` | VEML7700 light sensor driver and brightness curve |
+| `components/ha_mqtt/` | MQTT client with Home Assistant discovery |
+| `components/ota/` | Self-update from the latest GitHub release, with rollback |
+| `test/` | Host-side parser/model tests with captured API fixtures |
+
+## Build and flash (PowerShell)
+
+Activate ESP-IDF (installed by EIM at `C:\esp\v5.5.5`):
+
+```powershell
+. 'C:\Espressif\tools\Microsoft.v5.5.5.PowerShell_profile.ps1'
+```
+
+Set the Wi-Fi credentials under **esp-intercom**. They are stored only in the git-ignored `sdkconfig`:
+
+```powershell
+idf.py menuconfig
+```
+
+```powershell
+idf.py build
+```
+
+```powershell
+idf.py -p COM5 flash monitor
+```
+
+Use the "USB TO UART" USB-C port. Replace `COM5` with the port Windows assigns.
+
+### ESP32-P4 silicon revision
+
+**ESP-IDF ≥ 5.5.3 is required.** This board has chip revision **v3.2 (ECO7)**, which shows in the boot ROM banner as `esp32p4-eco7`. With ESP-IDF 5.5.2, flashing fails (`Unable to verify flash chip connection`), and the bootloader hangs in a `CHIP_LP_WDT_RESET` loop. Verified working with ESP-IDF 5.5.5.
+
+The default build targets **rev3.x** silicon (the Waveshare default). If the boot log shows a rev1.x chip (e.g. `chip revision: v1.3`), build the rev1 profile in its own build directory:
+
+```powershell
+idf.py -DP4_SILICON=rev1_3 -B build-rev1_3 build
+```
+
+## Releases and automatic updates
+
+`main` is protected: changes go in through pull requests. `.github/workflows/firmware.yml` runs two jobs on every pull request to `main` and on every push to `main`: **Host tests**, then **Firmware build**. Both must pass before a pull request can be merged.
+
+A tag `vX.Y.Z` on a commit on `main` also creates a GitHub release. A tag on any other branch fails the run, so nothing reaches the boards that hasn't been merged. The release has two files:
+
+- `esp_intercom.bin`: the app, downloaded by the boards.
+- `esp_intercom_full.bin`: bootloader, partition table and app, for flashing a new board over USB with `esptool.py --chip esp32p4 write_flash 0x0 esp_intercom_full.bin`.
+
+Create a release after the pull request is merged, by tagging `main`:
+
+```powershell
+git checkout main
+```
+
+```powershell
+git pull
+```
+
+```powershell
+git tag v0.2.0
+```
+
+```powershell
+git push origin v0.2.0
+```
+
+The board checks `api.github.com/repos/nyAUTX/esp-intercom/releases/latest` one minute after it gets online, then every hour. If the release tag is newer than the running version, it downloads `esp_intercom.bin` into the other OTA slot and restarts.
+
+- **Image check:** the image must have the project name `esp_intercom`, and its version must equal the release tag. Anything else is rejected.
+- **Rollback:** the bootloader starts a new image once. The image stays only after it has reached GitHub over the network, which proves Wi-Fi and TLS still work. If it crashes first, or isn't online after 15 minutes, the board goes back to the previous firmware.
+- **Development builds:** a build flashed over USB gets its version from `git describe` (e.g. `v0.2.0-3-gabc1234-dirty`). Such builds are never replaced automatically, so a release doesn't overwrite a build you're testing. In **Settings → Info**, the firmware line shows the state, and **Update** installs the latest release anyway (unless it is older than the build's base tag). To get a board onto the release track, flash a release or tap **Update** once.
+
+To change the repository or check interval, go to **esp-intercom** in menuconfig, or switch updates off there. The rollback setting lives in the bootloader, which an OTA update can't change. A board flashed before this feature therefore needs one USB flash of a current build.
+
+## Host tests
+
+The parsers and board model are plain C. They run on the PC against real API responses in `test/fixtures/`, using Cygwin gcc and the cJSON source that ships with ESP-IDF:
+
+```powershell
+C:\cygwin64\bin\sh.exe -lc "cd /cygdrive/d/GIT/esp-intercom/firmware && sh test/run_tests.sh"
+```
+
+## Departure board
+
+Configured in `components/transit/src/board_config.c`:
+
+- Stop: Praterstern.
+- Rows: U2, U1, O (Wiener Linien), S-Bahn + REX (ÖBB).
+- Each row has a default direction and an opposite one; tapping a row switches direction for 30 min (or until tapped again). If the default direction has no departures, the other one is shown until it does.
+- Row text: Wiener Linien rows show the next train's destination (also when it ends before the terminus, e.g. Aspernstraße). The S-Bahn shows "Meidling" / "Floridsdorf"; airport trains (S7, REX 7) get an aeroplane icon.
+- Under each time: line = accessible vehicle, dot = not (`foldingRamp` for U-Bahn, `barrierFree` otherwise). Not shown for tram O or ÖBB. Green icon = live time; `*` (alternating) = departing now.
+- Holding a row opens an overview of the next 12 departures with destination (S-Bahn/REX also with the line), including ones under 5 min (grey). It updates live and closes on a tap or after 30 minutes.
+- In the S-Bahn overview a train icon shows the type: double-deck Cityjet if the ÖBB remarks list a "Ruhezone" (code `HD`), otherwise Cityjet Desiro ML. Can be switched off in Settings → "Zugtyp-Symbole". Late ÖBB trains (real-time later than planned) show their time in red; in the overview the icon alternates every 5 s with the delay ("+4", red), or shows only the delay when icons are off. Images: `components/ui/assets/cityjet_*.png`, converted with `tools/png_to_lvgl.py`.
+- On the home screen, departures less than 5 minutes away are hidden.
+- Departures more than 45 minutes away show their clock time ("16:25") instead of the minutes (smaller font; live times keep the live icon, above the time).
+- U1/U2/O overview: after the live departures from the realtime monitor (~70 minutes), scheduled times from the Wiener Linien timetable (open data routing service, EFA `XML_DM_REQUEST`, stop 60201040, U-Bahn + tram, one request every 10 minutes starting 50 minutes ahead) fill the list up to 12. Directions come from the timetable's H/R flag (`wl_tt_dir` in `board_config.c`). Scheduled times have no live icon and no accessibility marker.
+- Hold the clock/date line to open the settings: brightness, train icons, "Verbindungen" (Wi-Fi, Home Assistant), info.
+- Data: Wiener Linien in **one** request for all rows and both directions every 15 s; ÖBB one request per direction (2) every 40 s. Switching direction never triggers a request.
+- ÖBB source: HAFAS `mgate` (JSON). A departure with a real-time time (`dTimeR`) is live (green icon), also when on time; without `dTimeR` it is timetable-only. Needs the client ID of ÖBB's web timetable (menuconfig → Departures (ÖBB)). If mgate fails, `stboard.exe` is used automatically (no key, but it only marks delayed trains as live).
+
+## Intercom controls (home screen)
+
+- **Open door** (door icon): one tap sends a door-opener pulse (`FERMAX_DOOR_PULSE_DEFAULT_MS`, hard cap `FERMAX_DOOR_PULSE_MAX_MS`); the button is green for 2 s.
+- **Doorbell** (bell / crossed-out bell): tap to mute or unmute the Fermax buzzer; blue = on, red = muted. The setting is saved in NVS.
+- Settings → **Helligkeit**: slider 0–100 % (0 % = backlight off), saved in NVS and applied at start-up.
+
+## Light sensor (optional)
+
+Adafruit VEML7700 breakout on the board's I2C bus (address `0x10`), which it shares with touch and audio:
+
+| VEML7700 | Board (40-pin header) |
+|---|---|
+| VIN | 3V3 (pin 2 or 18) |
+| GND | GND (e.g. pin 5) |
+| SDA | GPIO7 (pin 4) |
+| SCL | GPIO8 (pin 6) |
+
+The sensor is detected at start-up (log: `ambient: VEML7700 found`). It is read every second with automatic range switching (~0–2000 lx fine, up to ~35000 lx coarse). With the sensor, Settings shows the lux value and an **Automatisch** switch; the backlight then follows a log curve (dark room 1–3 %, living room 20–40 %, daylight 100 %), changing at most 3 % per second. Without a sensor everything else works as before.
+
+## Home Assistant (MQTT)
+
+Set the broker on the device: hold the clock → Settings → **Home Assistant → Einrichten** (broker e.g. `192.168.1.10`, which becomes `mqtt://192.168.1.10`; user; password, where an empty field keeps the stored one; an empty broker turns MQTT off). Stored in NVS. Alternatively in `idf.py menuconfig` → **Home Assistant (MQTT)** (used until something is saved on the device). The device then appears automatically through MQTT discovery as **Intercom**:
+
+| Entity | Type | Notes |
+|---|---|---|
+| Tür öffnen | button | sends one door-opener pulse; can be disabled in menuconfig (`HA_MQTT_DOOR_ENABLE`) |
+| Klingel | switch | mute/unmute the bell, synced with the button on the screen |
+| Helligkeit | number 0–100 % | sets the brightness manually (switches automatic off) |
+| Automatische Helligkeit | switch | only with light sensor |
+| Umgebungslicht | sensor (lx) | only with light sensor; sent on >10 % change, at least every minute |
+| Taste 1–3 Beschriftung | text (configuration) | label of the three buttons on the home screen (max. 16 characters, saved on the device; empty = icon only) |
+| Taste 1–3 Symbol | text (configuration) | icon of the button, as in Home Assistant: `mdi:lightbulb`, `mdi:garage`, `mdi:blinds` … (all ~7400 [Material Design Icons](https://pictogrammers.com/library/mdi/); empty = no icon; unknown name = question mark) |
+| Chip-Temperatur | sensor (°C, diagnostic) | ESP32-P4 internal sensor, every minute. Measures the chip, which runs warmer than the room |
+| WLAN-Signal | sensor (dBm, diagnostic) | every minute |
+| Taste 1–3 | device trigger | "Taste N gedrückt": use it as an automation trigger |
+
+Topics live under `esp-intercom/intercom_<mac>/…`, availability under `…/status` (last will `offline`). When Home Assistant restarts, the device announces itself again.
+
+**Security:** anyone who can publish to the broker can open the door. Use broker authentication (the Mosquitto add-on requires it by default) or turn `HA_MQTT_DOOR_ENABLE` off.
+
+On the home screen, the three buttons are square tiles: icon above the label, a bigger icon without label, or only the label. They flash green when the press was sent to Home Assistant and red when MQTT is not connected.
+
+State changes made on the device (bell, brightness, labels) are sent right away by a small sender task, so the LVGL task never waits for the network.
+
+## Wi-Fi notes
+
+- The ESP32-C6 is **2.4 GHz only**. It runs without power saving, on 802.11b/g/n with 20 MHz channels (`esp-intercom → Connect without Wi-Fi 6`, default on).
+- The log shows the access point on connect (`channel, RSSI, 11n, power save off`); each network search in Settings logs all access points with their channel (searches time out after 10 s). Settings shows the signal strength; Home Assistant gets it every minute.
+- If departures and MQTT keep timing out despite a good signal, the 2.4 GHz network itself is the problem: e.g. a repeater with a weak link to the main router, or a crowded channel. Check with a phone on the same 2.4 GHz network.
+
+## Memory
+
+Internal RAM is scarce and needed by Wi-Fi (SDIO to the C6) and DMA. Therefore:
+- All LVGL memory is in PSRAM (`components/ui/lv_mem_psram.c`, `CONFIG_LV_USE_CUSTOM_MALLOC`).
+- cJSON (API responses) and mbedTLS allocate in PSRAM; TLS uses software AES/SHA.
+- `esp-intercom → Log heap usage` prints the free internal/DMA/PSRAM memory (typically ~220 KB internal free, ~176 KB largest DMA block).
+
+## Pin map (Fermax interface)
+
+Configurable under **Fermax 4+N interface** in menuconfig.
+
+| Signal | GPIO | Header pin |
+|---|---|---|
+| OC1 door opener | 47 | 37 |
+| OC2 buzzer mute | 48 | 39 |
+| OC3 call detect (in) | 46 | 35 |
+| OC4 hook / audio | 32 | 31 |

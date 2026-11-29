@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Open door, drawn for this project. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <path style="fill:#FFFFFF;" d="M12 5 L36 5 L36 43 L33 43 L33 8 L15 8 L15 43 L12 43 Z"/>
+  <path style="fill:#FFFFFF;" d="M15 8 L29 12 L29 46 L15 43 Z"/>
+  <path style="fill:#FFFFFF;" d="M6 43 L12 43 L12 45.5 L6 45.5 Z"/>
+  <path style="fill:#FFFFFF;" d="M33 43 L42 43 L42 45.5 L33 45.5 Z"/>
+</svg>

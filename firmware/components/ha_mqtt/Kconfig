@@ -1,0 +1,25 @@
+menu "Home Assistant (MQTT)"
+
+    config HA_MQTT_URI
+        string "MQTT broker URI"
+        default ""
+        help
+            e.g. mqtt://192.168.1.10:1883 (Home Assistant Mosquitto add-on).
+            Empty = MQTT disabled. Stored only in the local (git-ignored) sdkconfig.
+
+    config HA_MQTT_USER
+        string "MQTT user"
+        default ""
+
+    config HA_MQTT_PASSWORD
+        string "MQTT password"
+        default ""
+
+    config HA_MQTT_DOOR_ENABLE
+        bool "Allow opening the door from Home Assistant"
+        default y
+        help
+            Announces a "Tür öffnen" button entity. Anyone who can publish to the broker
+            can then open the door - use broker authentication.
+
+endmenu

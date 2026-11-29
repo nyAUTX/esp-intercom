@@ -1,0 +1,18 @@
+journeysObj = {
+"headTexts":["Zeit","Fahrt","Nach","Steig","Abfahrten","Aktuell","Ankunft"],
+"stationName":"Wien Praterstern Bahnhof",
+"stationEvaId":"8100349",
+"boardType":"dep",
+"imgPath":"/hafas-res/img/",
+"iconProductsSubPath":"vs_oebb/",
+"rtInfo":true,
+"journey":[
+{"id":"670818145","ti":"16:41","da":"28.11.2026","pr":"Tram O","st":"Raxstra&#223;e","lastStop":"Wien Migerkastra&#223;e","ati":"17:16","tr":"","trChg":false,"rt":false,"rta":false}   
+,{"id":"1020326810","ti":"16:51","da":"28.11.2026","pr":"Tram O","st":"<b>Wien Raxstra&#223;e (Rudolfsh&#252;gelgasse)</b>","lastStop":"Wien Migerkastra&#223;e","ati":"17:26","tr":"","trChg":false,"rt":false,"rta":false}   
+,{"id":"1020630810","ti":"17:01","da":"28.11.2026","pr":"Tram O","st":"<b>Wien Raxstra&#223;e (Rudolfsh&#252;gelgasse)</b>","lastStop":"Wien Migerkastra&#223;e","ati":"17:36","tr":"","trChg":false,"rt":false,"rta":false}   
+,{"id":"1020327810","ti":"17:11","da":"28.11.2026","pr":"Tram O","st":"<b>Wien Raxstra&#223;e (Rudolfsh&#252;gelgasse)</b>","lastStop":"Wien Migerkastra&#223;e","ati":"17:46","tr":"","trChg":false,"rt":false,"rta":false}   
+,{"id":"1020218810","ti":"17:21","da":"28.11.2026","pr":"Tram O","st":"<b>Wien Raxstra&#223;e (Rudolfsh&#252;gelgasse)</b>","lastStop":"Wien Migerkastra&#223;e","ati":"17:56","tr":"","trChg":false,"rt":false,"rta":false}   
+,{"id":"1020109810","ti":"17:31","da":"28.11.2026","pr":"Tram O","st":"<b>Wien Raxstra&#223;e (Rudolfsh&#252;gelgasse)</b>","lastStop":"Wien Migerkastra&#223;e","ati":"18:06","tr":"","trChg":false,"rt":{"status":null,"dlm":"4","dlt":"17:35","dld":"28.11.2026"},"rta":false}   
+],
+"maxJ":5
+}

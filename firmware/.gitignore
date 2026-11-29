@@ -1,0 +1,7 @@
+build*/
+sdkconfig
+sdkconfig.old
+managed_components/
+build-host/
+cmake-build-*/
+.idea/

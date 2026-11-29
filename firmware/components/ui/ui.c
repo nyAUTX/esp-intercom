@@ -1,0 +1,1134 @@
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "lvgl.h"
+#include "bsp/esp-bsp.h"
+#include "net.h"
+#include "transit.h"
+#include "transit_parse.h"  // oebb_vehicle_t
+#include "ui.h"
+#include "ui_internal.h"
+#include "fermax_io.h"
+#include "nvs.h"
+#include "freertos/queue.h"
+#include "ha_mqtt.h"
+#include "mdi_icons.h"
+
+// Montserrat Medium (SIL OFL 1.1, see fonts/OFL.txt), rendered at runtime with
+// LVGL's TinyTTF so German characters (ä ö ü ß) work at any size.
+extern const uint8_t font_ttf_start[] asm("_binary_Montserrat_Medium_ttf_start");
+extern const uint8_t font_ttf_end[] asm("_binary_Montserrat_Medium_ttf_end");
+// Material Design Icons (Pictogrammers, Apache 2.0, see fonts/MDI-LICENSE.txt) for the
+// Home Assistant buttons; icons are chosen by name ("mdi:lightbulb"), see mdi_icons.c.
+extern const uint8_t mdi_ttf_start[] asm("_binary_materialdesignicons_webfont_ttf_start");
+extern const uint8_t mdi_ttf_end[] asm("_binary_materialdesignicons_webfont_ttf_end");
+
+extern const lv_image_dsc_t img_sbahn_80;     // generated from assets/S-Bahn_Austria.svg
+extern const lv_image_dsc_t img_airplane_22;  // generated from assets/airplane.svg
+extern const lv_image_dsc_t img_cityjet_desiro;       // assets/cityjet_desiro.png (tools/png_to_lvgl.py)
+extern const lv_image_dsc_t img_cityjet_doppelstock;  // assets/cityjet_doppelstock.png
+
+#define MAX_ROWS         8
+#define MANUAL_DIR_S     (30 * 60)  // a direction chosen by tapping is kept this long
+#define STALE_AFTER_S    300        // data older than this is greyed out
+#define CLOCK_AFTER_MIN  45         // further away: clock time ("16:25") instead of minutes
+#define OVERVIEW_CLOSE_S (30 * 60)
+#define DELAY_SWAP_S     5          // overview: train icon and "+N" delay alternate this often  // long-press overview closes by itself after 30 minutes
+
+// --------------------------------------------------------------------------
+// Minute cell: number (or "*" when departing now), low-floor marker below it
+// (line = low-floor, dot = not; Wiener Linien only), real-time icon top-left.
+// --------------------------------------------------------------------------
+
+typedef struct {
+    lv_obj_t *box;    // fixed-size cell; number, marker and icon are placed inside it
+    lv_obj_t *num;
+    lv_obj_t *mark;
+    lv_obj_t *rt;
+    lv_obj_t *plane;  // airport train: aeroplane icon at the number's bottom-left
+    const lv_font_t *font;
+    const lv_font_t *clock_font;  // smaller font for clock times ("16:25"), so they fit the cell
+    int32_t h;        // cell height
+    int32_t num_y;    // vertical offset of the number from centre
+} min_cell_t;
+
+typedef struct {
+    lv_obj_t  *row;
+    lv_obj_t  *label;
+    min_cell_t cell[BOARD_SHOW_DEPS];
+    lv_obj_t  *empty;
+    int        base;        // default direction right now: 0, or 1 while direction 0 has no departures
+    int        manual_dir;  // direction chosen by tapping, -1 = none (follow base)
+    int64_t    manual_at;   // monotonic seconds of the tap; expires after MANUAL_DIR_S
+    int        dir;         // direction currently shown
+} row_ui_t;
+
+ui_fonts_t g_ui_font;
+static row_ui_t s_rows[MAX_ROWS];
+static size_t s_row_count;
+static lv_obj_t *s_time;
+static lv_obj_t *s_date;
+static lv_obj_t *s_status;
+static board_row_data_t *s_snapshot;  // PSRAM copy of the board data, refreshed every second
+static bool s_star_phase;             // toggles every second: rotates the "departing now" asterisk
+
+// Long-press overview (next departures of one row/direction).
+static lv_obj_t *s_ov;
+static size_t s_ov_row;
+static int s_ov_dir;
+static int64_t s_ov_opened;
+static lv_obj_t *s_ov_item[BOARD_DETAIL_DEPS];
+static lv_obj_t *s_ov_line[BOARD_DETAIL_DEPS];
+static lv_obj_t *s_ov_train[BOARD_DETAIL_DEPS];  // train type image (ÖBB rows)
+static lv_obj_t *s_ov_delay[BOARD_DETAIL_DEPS];  // "+N" minutes late, red (ÖBB rows)
+static lv_obj_t *s_ov_dest[BOARD_DETAIL_DEPS];
+static min_cell_t s_ov_cell[BOARD_DETAIL_DEPS];
+static lv_obj_t *s_ov_empty;
+
+static const char *const WEEKDAY[] = { "Sonntag", "Montag", "Dienstag", "Mittwoch",
+                                       "Donnerstag", "Freitag", "Samstag" };
+static const char *const MONTH[] = { "Jänner", "Februar", "März", "April", "Mai", "Juni", "Juli",
+                                     "August", "September", "Oktober", "November", "Dezember" };
+
+// Kerning off: the per-letter-pair lookups (cache misses into the font's GPOS table) doubled
+// the render time of text-heavy screens - scrolling Settings went from ~110 to ~55 ms/frame.
+static lv_font_t *ttf(int px)
+{
+    lv_font_t *f = lv_tiny_ttf_create_data_ex(font_ttf_start, (size_t)(font_ttf_end - font_ttf_start), px,
+                                              LV_FONT_KERNING_NONE, LV_TINY_TTF_CACHE_GLYPH_CNT);
+    return f ? f : (lv_font_t *)&lv_font_montserrat_24;
+}
+
+static int64_t mono_s(void)
+{
+    return esp_timer_get_time() / 1000000;  // 64-bit, does not wrap like lv_tick_get()
+}
+
+static void make_unclickable(lv_obj_t *o)
+{
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+}
+
+static lv_obj_t *plain_container(lv_obj_t *parent)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    make_unclickable(o);
+    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(o, 0, 0);
+    lv_obj_set_style_pad_all(o, 0, 0);
+    lv_obj_set_style_radius(o, 0, 0);
+    return o;
+}
+
+static lv_obj_t *text_label(lv_obj_t *parent, const lv_font_t *font, uint32_t color, const char *text)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_set_style_text_font(l, font, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);  // always explicit: theme colours are dark
+    lv_label_set_text(l, text);
+    return l;
+}
+
+static void min_cell_create(min_cell_t *c, lv_obj_t *parent, const lv_font_t *font,
+                            const lv_font_t *clock_font, int32_t w, int32_t h, int32_t num_y)
+{
+    // Everything is positioned inside the fixed box (no floating/overflow), so the
+    // real-time icon can never be clipped by a container edge.
+    c->box = plain_container(parent);
+    lv_obj_set_size(c->box, w, h);
+    c->font = font;
+    c->clock_font = clock_font;
+    c->h = h;
+    c->num_y = num_y;
+
+    c->num = text_label(c->box, font, COLOR_TEXT, "");
+    lv_obj_set_style_transform_pivot_x(c->num, lv_pct(50), 0);
+    lv_obj_set_style_transform_pivot_y(c->num, lv_pct(50), 0);
+
+    c->mark = plain_container(c->box);
+    lv_obj_set_style_bg_opa(c->mark, LV_OPA_COVER, 0);
+
+    c->rt = text_label(c->box, &lv_font_montserrat_16, COLOR_REALTIME, LV_SYMBOL_WIFI);
+
+    c->plane = lv_image_create(c->box);
+    lv_image_set_src(c->plane, &img_airplane_22);
+    lv_obj_set_style_image_recolor_opa(c->plane, LV_OPA_COVER, 0);
+    lv_obj_add_flag(c->plane, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void min_cell_set(min_cell_t *c, const board_dep_t *d, int64_t now, bool muted, bool airport,
+                         bool show_access)
+{
+    const int mins = (int)((d->when - now) / 60);
+    const uint32_t color = muted ? COLOR_MUTED : d->delay > 0 ? COLOR_ERROR : COLOR_TEXT;  // red = late
+    const bool clock = mins > CLOCK_AFTER_MIN;  // far away: departure time instead of countdown
+    const lv_font_t *font = clock ? c->clock_font : c->font;
+    char text[12];  // fits any int
+
+    if (lv_obj_get_style_text_font(c->num, 0) != font) {
+        lv_obj_set_style_text_font(c->num, font, 0);
+    }
+    if (clock) {
+        const time_t t = (time_t)d->when;
+        struct tm tm;
+        localtime_r(&t, &tm);
+        snprintf(text, sizeof(text), "%02d:%02d", tm.tm_hour, tm.tm_min);
+        lv_obj_set_style_transform_rotation(c->num, 0, 0);
+        lv_obj_set_style_translate_y(c->num, 0, 0);
+    } else if (mins <= 0) {
+        // Departing now: an asterisk that alternates between two orientations (like WienMobil).
+        strcpy(text, "*");
+        lv_obj_set_style_transform_rotation(c->num, s_star_phase ? 300 : 0, 0);
+        lv_obj_set_style_translate_y(c->num, 8, 0);  // the font's asterisk sits high: centre it
+    } else {
+        snprintf(text, sizeof(text), "%d", mins);
+        lv_obj_set_style_transform_rotation(c->num, 0, 0);
+        lv_obj_set_style_translate_y(c->num, 0, 0);
+    }
+    lv_label_set_text(c->num, text);
+    lv_obj_set_style_text_color(c->num, lv_color_hex(color), 0);
+
+    // Lay out from the text size: number right-aligned, marker centred under the digits
+    // (just below the baseline), real-time icon at the number's top-left.
+    lv_point_t sz;
+    lv_text_get_size(&sz, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    // Clock times sit on the same baseline as the minute numbers would.
+    const int32_t top = clock ? (c->h - lv_font_get_line_height(c->font)) / 2 + c->num_y +
+                                    (int32_t)(c->font->line_height - c->font->base_line) -
+                                    (int32_t)(font->line_height - font->base_line)
+                              : (c->h - sz.y) / 2 + c->num_y;
+    const int32_t baseline = top + sz.y - font->base_line;
+
+    // gw = width of the "glyph slot" the marker is centred under; inset = gap to the right
+    // edge. The asterisk gets a fixed slot as wide as the underline, centred over it, plus a
+    // small inset so its rotated arms aren't clipped at the cell edge.
+    int32_t gw = sz.x;
+    int32_t inset = 0;
+    if (mins <= 0) {
+        gw = 36;
+        inset = 4;
+        lv_obj_set_width(c->num, gw);
+        lv_obj_set_style_text_align(c->num, LV_TEXT_ALIGN_CENTER, 0);
+    } else {
+        lv_obj_set_width(c->num, LV_SIZE_CONTENT);
+        lv_obj_set_style_text_align(c->num, LV_TEXT_ALIGN_AUTO, 0);
+    }
+    lv_obj_align(c->num, LV_ALIGN_TOP_RIGHT, -inset, top);
+
+    if (d->barrier_free < 0 || !show_access) {
+        lv_obj_add_flag(c->mark, LV_OBJ_FLAG_HIDDEN);  // unknown (OEBB) or switched off for the row
+    } else {
+        const int32_t mw = d->barrier_free ? 30 : 8;   // low-floor: line, otherwise: dot
+        const int32_t mh = d->barrier_free ? 4 : 8;
+        lv_obj_remove_flag(c->mark, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_style_bg_color(c->mark, lv_color_hex(color), 0);
+        lv_obj_set_size(c->mark, mw, mh);
+        lv_obj_set_style_radius(c->mark, d->barrier_free ? 2 : LV_RADIUS_CIRCLE, 0);
+        lv_obj_align(c->mark, LV_ALIGN_TOP_RIGHT, -(inset + (gw - mw) / 2), baseline + 5);
+    }
+
+    if (d->realtime && !muted) {
+        lv_obj_remove_flag(c->rt, LV_OBJ_FLAG_HIDDEN);
+        const int32_t icon_w = 20;
+        // Left of the number or clock time, at its top - but never past the cell's left edge
+        // (it would be clipped).
+        const int32_t room = lv_obj_get_width(c->box) - icon_w;
+        const int32_t x = LV_MIN(inset + gw + 1, room);
+        // No room beside the text (clock time in a narrow home-screen cell): a bit higher, so
+        // the icon doesn't cover the first digit.
+        lv_obj_align(c->rt, LV_ALIGN_TOP_RIGHT, -x, LV_MAX(0, top - (inset + gw + 1 > room ? 12 : 2)));
+    } else {
+        lv_obj_add_flag(c->rt, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    if (airport) {
+        lv_obj_remove_flag(c->plane, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_style_image_recolor(c->plane, lv_color_hex(color), 0);
+        lv_obj_align(c->plane, LV_ALIGN_TOP_RIGHT, -LV_MIN(inset + gw + 1, lv_obj_get_width(c->box) - 22),
+                     baseline - 22);
+    } else {
+        lv_obj_add_flag(c->plane, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+/**
+ * Line badge, 96x80: a rounded rectangle in the line colour with the line name,
+ * or a logo image when the row configures one (S-Bahn).
+ */
+static lv_obj_t *create_badge(lv_obj_t *parent, const board_row_cfg_t *cfg)
+{
+    lv_obj_t *badge = plain_container(parent);
+    lv_obj_set_size(badge, 96, 80);
+
+    if (cfg->badge_icon && strcmp(cfg->badge_icon, "sbahn") == 0) {
+        lv_obj_t *img = lv_image_create(badge);
+        lv_image_set_src(img, &img_sbahn_80);
+        lv_obj_center(img);
+        return badge;
+    }
+
+    lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(badge, 16, 0);
+    lv_obj_set_style_bg_color(badge, lv_color_hex(cfg->badge_bg), 0);
+    lv_obj_t *lbl = text_label(badge, g_ui_font.badge, cfg->badge_fg, cfg->badge);
+    lv_obj_center(lbl);
+    return badge;
+}
+
+// --------------------------------------------------------------------------
+// Long-press overview: next BOARD_DETAIL_DEPS departures with line + destination
+// --------------------------------------------------------------------------
+
+static void overview_close(void)
+{
+    if (s_ov) {
+        lv_obj_delete_async(s_ov);  // may run inside the overlay's own click event
+        s_ov = NULL;
+    }
+}
+
+static void on_overview_clicked(lv_event_t *e)
+{
+    overview_close();
+}
+
+static void overview_update(int64_t now, bool have_time)
+{
+    if (s_ov == NULL) {
+        return;
+    }
+    if (mono_s() - s_ov_opened >= OVERVIEW_CLOSE_S) {
+        overview_close();
+        return;
+    }
+    const board_row_cfg_t *cfg = &g_board_rows[s_ov_row];
+    const board_dep_t *deps[BOARD_DETAIL_DEPS];
+    // Everything still to come (min 0); the ones that can't be reached on foot are grey.
+    const int n = have_time ? board_next_deps(&s_snapshot[s_ov_row].dir[s_ov_dir], now, 0, deps, BOARD_DETAIL_DEPS)
+                            : 0;
+    for (int k = 0; k < BOARD_DETAIL_DEPS; k++) {
+        if (k >= n) {
+            lv_obj_add_flag(s_ov_item[k], LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        lv_obj_remove_flag(s_ov_item[k], LV_OBJ_FLAG_HIDDEN);
+        if (s_ov_line[k]) {
+            // S-Bahn lines in the row colour, regional trains (REX ...) in OEBB red.
+            const bool sbahn = deps[k]->line[0] == 'S';
+            lv_label_set_text(s_ov_line[k], deps[k]->line[0] ? deps[k]->line : cfg->badge);
+            lv_obj_set_style_bg_color(lv_obj_get_parent(s_ov_line[k]),
+                                      lv_color_hex(sbahn ? cfg->badge_bg : COLOR_OEBB_RED), 0);
+        }
+        if (s_ov_train[k]) {
+            // Ruhezone -> double-deck Cityjet, otherwise Cityjet Desiro ML (see oebb_parse_mgate).
+            const lv_image_dsc_t *icon = !ui_train_icons_enabled() ? NULL
+                                         : deps[k]->vehicle == OEBB_VEHICLE_CITYJET_DOPPELSTOCK ? &img_cityjet_doppelstock
+                                         : deps[k]->vehicle == OEBB_VEHICLE_CITYJET_DESIRO      ? &img_cityjet_desiro
+                                                                                                 : NULL;
+            // Late trains: "+N" in red - alternating with the icon every DELAY_SWAP_S seconds,
+            // or all the time when there is no icon.
+            const bool late = deps[k]->delay > 0;
+            const bool show_delay = late && (icon == NULL || (mono_s() / DELAY_SWAP_S) % 2 == 1);
+            if (icon && !show_delay) {
+                lv_image_set_src(s_ov_train[k], icon);
+                lv_obj_remove_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
+            } else {
+                lv_obj_add_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
+            }
+            if (show_delay) {
+                lv_label_set_text_fmt(s_ov_delay[k], "+%d", deps[k]->delay);
+                lv_obj_remove_flag(s_ov_delay[k], LV_OBJ_FLAG_HIDDEN);
+            } else {
+                lv_obj_add_flag(s_ov_delay[k], LV_OBJ_FLAG_HIDDEN);
+            }
+        }
+        lv_label_set_text(s_ov_dest[k], deps[k]->dest);
+        const bool unreachable = deps[k]->when - now < (int64_t)g_board_min_minutes * 60;
+        min_cell_set(&s_ov_cell[k], deps[k], now, unreachable, board_dep_to_airport(deps[k], cfg->airport_lines),
+                     !cfg->hide_access);
+    }
+    if (n == 0) {
+        lv_obj_remove_flag(s_ov_empty, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(s_ov_empty, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void overview_open(size_t i)
+{
+    overview_close();
+    const board_row_cfg_t *cfg = &g_board_rows[i];
+    s_ov_row = i;
+    s_ov_dir = s_rows[i].dir;
+    s_ov_opened = mono_s();
+
+    // Dimmed full-screen overlay on the top layer; a tap anywhere closes it.
+    s_ov = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_ov, lv_pct(100), lv_pct(100));
+    lv_obj_remove_flag(s_ov, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(s_ov, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(s_ov, LV_OPA_70, 0);
+    lv_obj_set_style_border_width(s_ov, 0, 0);
+    lv_obj_set_style_radius(s_ov, 0, 0);
+    lv_obj_set_style_pad_all(s_ov, 0, 0);
+    lv_obj_add_event_cb(s_ov, on_overview_clicked, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *panel = lv_obj_create(s_ov);
+    make_unclickable(panel);  // taps fall through to the overlay -> close
+    lv_obj_set_size(panel, 720 - 32, LV_SIZE_CONTENT);
+    lv_obj_align(panel, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(COLOR_ROW), 0);
+    lv_obj_set_style_border_width(panel, 0, 0);
+    lv_obj_set_style_radius(panel, 18, 0);
+    lv_obj_set_style_pad_all(panel, 20, 0);
+    lv_obj_set_style_pad_row(panel, 6, 0);
+    lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
+
+    // Header: line badge + direction.
+    lv_obj_t *head = plain_container(panel);
+    lv_obj_set_size(head, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(head, 20, 0);
+    lv_obj_set_style_pad_bottom(head, 8, 0);
+    create_badge(head, cfg);
+    lv_obj_t *title = text_label(head, g_ui_font.title, COLOR_TEXT, "");
+    lv_obj_set_flex_grow(title, 1);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
+    lv_label_set_text_fmt(title, "Richtung %s", cfg->dir[s_ov_dir].label);
+
+    // Departure lines: [S3]  Hollabrunn ....... (rt) 12
+    for (int k = 0; k < BOARD_DETAIL_DEPS; k++) {
+        lv_obj_t *item = plain_container(panel);
+        lv_obj_set_size(item, lv_pct(100), 62);
+        lv_obj_set_flex_flow(item, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(item, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(item, 16, 0);
+        s_ov_item[k] = item;
+
+        // Per-departure line tag only where it varies (S-Bahn: S1, S2, ...). Wiener Linien
+        // rows are a single line, already shown in the header badge.
+        s_ov_line[k] = NULL;
+        s_ov_train[k] = NULL;
+        s_ov_delay[k] = NULL;
+        if (cfg->src == TRANSIT_SRC_OEBB) {
+            lv_obj_t *lb = plain_container(item);
+            lv_obj_set_size(lb, 100, 46);
+            lv_obj_set_style_radius(lb, 10, 0);
+            lv_obj_set_style_bg_opa(lb, LV_OPA_COVER, 0);
+            lv_obj_set_style_bg_color(lb, lv_color_hex(cfg->badge_bg), 0);
+            s_ov_line[k] = text_label(lb, g_ui_font.body, cfg->badge_fg, "");
+            lv_obj_center(s_ov_line[k]);
+        }
+
+        s_ov_dest[k] = text_label(item, g_ui_font.body, COLOR_TEXT, "");
+        lv_obj_set_flex_grow(s_ov_dest[k], 1);
+        lv_label_set_long_mode(s_ov_dest[k], LV_LABEL_LONG_MODE_DOTS);
+
+        // Clock times in the same font as the minutes; wide enough for "17:51" plus the live icon.
+        min_cell_create(&s_ov_cell[k], item, g_ui_font.label, g_ui_font.label, 116, 62, -3);
+
+        if (cfg->src == TRANSIT_SRC_OEBB) {
+            // Far right, after the minutes: train type icon and/or delay (fixed-width slot,
+            // right-aligned). Narrower when the icons are switched off: only "+N" goes there.
+            lv_obj_t *slot = plain_container(item);
+            const int32_t icon_w = LV_MAX(img_cityjet_doppelstock.header.w, img_cityjet_desiro.header.w);
+            lv_obj_set_size(slot, ui_train_icons_enabled() ? icon_w : 72, 46);
+            s_ov_train[k] = lv_image_create(slot);
+            lv_obj_align(s_ov_train[k], LV_ALIGN_RIGHT_MID, 0, 0);
+            lv_obj_add_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
+            s_ov_delay[k] = text_label(slot, g_ui_font.label, COLOR_ERROR, "");
+            lv_obj_align(s_ov_delay[k], LV_ALIGN_RIGHT_MID, 0, 0);
+            lv_obj_add_flag(s_ov_delay[k], LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+
+    s_ov_empty = text_label(panel, g_ui_font.body, COLOR_MUTED, "Keine Abfahrten in dieser Richtung");
+    lv_obj_t *hint = text_label(panel, g_ui_font.small, COLOR_MUTED, "Antippen zum Schließen");
+    lv_obj_set_style_pad_top(hint, 8, 0);
+
+    overview_update((int64_t)time(NULL), net_time_synced());
+}
+
+// --------------------------------------------------------------------------
+// Departure rows
+// --------------------------------------------------------------------------
+
+// Show the manually chosen direction if any, else the automatic default.
+static void row_apply_dir(size_t i, bool force)
+{
+    row_ui_t *r = &s_rows[i];
+    const int dir = r->manual_dir >= 0 ? r->manual_dir : r->base;
+    if (dir != r->dir || force) {
+        r->dir = dir;
+        lv_label_set_text(r->label, g_board_rows[i].dir[dir].label);
+    }
+}
+
+static void on_row_clicked(lv_event_t *e)
+{
+    const size_t i = (size_t)(uintptr_t)lv_event_get_user_data(e);
+    row_ui_t *r = &s_rows[i];
+    // Store the chosen direction itself (not "flipped"), so it stays put even if the
+    // automatic default changes meanwhile. Tapping again switches back.
+    r->manual_dir = 1 - r->dir;
+    r->manual_at = mono_s();
+    row_apply_dir(i, false);
+}
+
+static void on_row_long_pressed(lv_event_t *e)
+{
+    overview_open((size_t)(uintptr_t)lv_event_get_user_data(e));
+}
+
+static void build_row(lv_obj_t *parent, size_t i)
+{
+    const board_row_cfg_t *cfg = &g_board_rows[i];
+    row_ui_t *r = &s_rows[i];
+
+    r->row = lv_obj_create(parent);
+    lv_obj_set_size(r->row, lv_pct(100), 120);
+    lv_obj_remove_flag(r->row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(r->row, lv_color_hex(COLOR_ROW), 0);
+    lv_obj_set_style_bg_color(r->row, lv_color_hex(COLOR_ROW_PRESS), LV_STATE_PRESSED);
+    lv_obj_set_style_border_width(r->row, 0, 0);
+    lv_obj_set_style_radius(r->row, 18, 0);
+    lv_obj_set_style_pad_hor(r->row, 16, 0);
+    lv_obj_set_style_pad_ver(r->row, 0, 0);
+    lv_obj_set_style_pad_column(r->row, 12, 0);
+    lv_obj_set_flex_flow(r->row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r->row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    // Tap = other direction; hold = overview of the next departures.
+    // SHORT_CLICKED (not CLICKED) so releasing after a long press doesn't also switch.
+    lv_obj_add_event_cb(r->row, on_row_clicked, LV_EVENT_SHORT_CLICKED, (void *)(uintptr_t)i);
+    lv_obj_add_event_cb(r->row, on_row_long_pressed, LV_EVENT_LONG_PRESSED, (void *)(uintptr_t)i);
+
+    create_badge(r->row, cfg);
+
+    r->label = text_label(r->row, g_ui_font.label, COLOR_TEXT, "");
+    lv_obj_set_flex_grow(r->label, 1);
+    // One or two lines high (see label_fit): long names wrap once, beyond that "...".
+    lv_obj_set_height(r->label, lv_font_get_line_height(g_ui_font.label));
+    lv_label_set_long_mode(r->label, LV_LABEL_LONG_MODE_DOTS);
+
+    for (int k = 0; k < BOARD_SHOW_DEPS; k++) {
+        // Fixed-width cell, number right-aligned in it: keeps the three times evenly spaced and
+        // leaves room for the live / aeroplane icons left of two-digit numbers.
+        min_cell_create(&r->cell[k], r->row, g_ui_font.minutes, g_ui_font.small, 80, 110, -4);
+    }
+
+    r->empty = text_label(r->row, g_ui_font.small, COLOR_MUTED, "keine Abfahrten");
+
+    r->base = 0;
+    r->manual_dir = -1;
+    row_apply_dir(i, true);
+}
+
+static void update_row(size_t i, const board_row_data_t *data, int64_t now, bool have_time, bool stale)
+{
+    row_ui_t *r = &s_rows[i];
+    const board_dep_t *deps[BOARD_SHOW_DEPS];
+
+    // Default direction: the configured one (0), unless it has nothing reachable while the
+    // opposite does (e.g. S-Bahn to Rennweg during the Stammstrecke closure). Re-evaluated
+    // every second, so it switches back as soon as direction 0 has departures again.
+    if (have_time) {
+        const char *pfx = g_board_rows[i].row_prefix;
+        const bool has0 = board_next_deps_prefix(&data->dir[0], now, g_board_min_minutes, pfx, deps, 1) > 0;
+        const bool has1 = board_next_deps_prefix(&data->dir[1], now, g_board_min_minutes, pfx, deps, 1) > 0;
+        r->base = (!has0 && has1) ? 1 : 0;
+    }
+    if (r->manual_dir >= 0 && mono_s() - r->manual_at >= MANUAL_DIR_S) {
+        r->manual_dir = -1;  // back to the automatic default after 30 minutes
+    }
+    row_apply_dir(i, false);
+
+    const int n = have_time ? board_next_deps_prefix(&data->dir[r->dir], now, g_board_min_minutes,
+                                                     g_board_rows[i].row_prefix, deps, BOARD_SHOW_DEPS)
+                            : 0;
+    for (int k = 0; k < BOARD_SHOW_DEPS; k++) {
+        if (k < n) {
+            lv_obj_remove_flag(r->cell[k].box, LV_OBJ_FLAG_HIDDEN);
+            min_cell_set(&r->cell[k], deps[k], now, stale,
+                         board_dep_to_airport(deps[k], g_board_rows[i].airport_lines),
+                         !g_board_rows[i].hide_access);
+        } else {
+            lv_obj_add_flag(r->cell[k].box, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    if (n > 0) {
+        lv_obj_add_flag(r->empty, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_remove_flag(r->empty, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    // Row text: the destination of the next departure shown (per direction config), else the
+    // fixed direction name. E.g. U1 "Alaudagasse"/"Oberlaa"; S-Bahn south "Meidling" unless
+    // the next train is an S7/REX 7 to the airport.
+    const board_dir_cfg_t *dc = &g_board_rows[i].dir[r->dir];
+    const char *text = dc->label;
+    if (n > 0 && dc->dest_label_lines && deps[0]->dest[0] &&
+        (strcmp(dc->dest_label_lines, "*") == 0 || board_product_matches(deps[0]->line, dc->dest_label_lines))) {
+        text = deps[0]->dest;
+    }
+    if (strcmp(lv_label_get_text(r->label), text) != 0) {
+        lv_label_set_text(r->label, text);
+    }
+    // Height: one line if the text fits, otherwise two (DOTS shortens anything beyond).
+    // Measured each time because the label's width is only known after the first layout.
+    const int32_t line_h = lv_font_get_line_height(g_ui_font.label);
+    const int32_t avail = lv_obj_get_content_width(r->label);
+    if (avail > 0) {
+        lv_point_t sz;
+        lv_text_get_size(&sz, text, g_ui_font.label, 0, 0, avail, LV_TEXT_FLAG_NONE);
+        const int32_t want = sz.y > line_h ? 2 * line_h : line_h;
+        if (lv_obj_get_height(r->label) != want) {
+            lv_obj_set_height(r->label, want);
+        }
+    }
+}
+
+// --------------------------------------------------------------------------
+// Periodic refresh
+// --------------------------------------------------------------------------
+
+static void update_status(const transit_status_t *st, int64_t now, bool have_time)
+{
+    char buf[160];
+    const net_status_t ns = net_get_status();
+    switch (ns.state) {
+    case NET_STATE_UNCONFIGURED:
+        snprintf(buf, sizeof(buf), "Kein WLAN eingerichtet: Uhrzeit gedrückt halten für Einstellungen");
+        break;
+    case NET_STATE_CONNECTING:
+        snprintf(buf, sizeof(buf), net_reason_is_auth_failure(ns.last_reason) && ns.failed_attempts > 0
+                                       ? "WLAN-Verbindung fehlgeschlagen: Passwort in den Einstellungen prüfen"
+                                       : "WLAN verbindet …");
+        break;
+    case NET_STATE_CONNECTED:
+    default:
+        if (!have_time) {
+            snprintf(buf, sizeof(buf), "Warte auf Uhrzeit …");
+        } else if (st->wl_updated == 0 && st->oebb_updated == 0) {
+            snprintf(buf, sizeof(buf), "Lade Abfahrten …");
+        } else {
+            // Only say something when data is missing or old; normally the line stays hidden.
+            const bool wl_bad = st->wl_updated == 0 || now - st->wl_updated > 120;
+            const bool ob_bad = st->oebb_updated == 0 || now - st->oebb_updated > 240;
+            if (!wl_bad && !ob_bad) {
+                lv_obj_add_flag(s_status, LV_OBJ_FLAG_HIDDEN);
+                return;
+            }
+            snprintf(buf, sizeof(buf), "Keine aktuellen Daten von %s",
+                     wl_bad && ob_bad ? "Wiener Linien und ÖBB" : (wl_bad ? "Wiener Linien" : "ÖBB"));
+        }
+        break;
+    }
+    lv_label_set_text(s_status, buf);
+    lv_obj_remove_flag(s_status, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void controls_update(void);
+
+static void refresh_cb(lv_timer_t *t)
+{
+    // Runs inside the LVGL task: no extra display lock needed.
+    const bool have_time = net_time_synced();
+    const int64_t now = (int64_t)time(NULL);
+    s_star_phase = !s_star_phase;
+
+    if (have_time) {
+        struct tm tm;
+        const time_t tt = (time_t)now;
+        localtime_r(&tt, &tm);
+        lv_label_set_text_fmt(s_time, "%02d:%02d", tm.tm_hour, tm.tm_min);
+        lv_label_set_text_fmt(s_date, "%s, %d. %s %d", WEEKDAY[tm.tm_wday], tm.tm_mday,
+                              MONTH[tm.tm_mon], tm.tm_year + 1900);
+    } else {
+        lv_label_set_text(s_time, "--:--");
+        lv_label_set_text(s_date, "");
+    }
+
+    transit_status_t st;
+    transit_snapshot(s_snapshot, MAX_ROWS, &st);
+
+    for (size_t i = 0; i < s_row_count; i++) {
+        const bool wl = g_board_rows[i].src == TRANSIT_SRC_WL;
+        const int64_t updated = wl ? st.wl_updated : st.oebb_updated;
+        const bool stale = updated == 0 || now - updated > STALE_AFTER_S;
+        update_row(i, &s_snapshot[i], now, have_time && updated != 0, stale);
+    }
+    overview_update(now, have_time);
+    controls_update();
+    ui_brightness_tick();
+    update_status(&st, now, have_time);
+}
+
+// --------------------------------------------------------------------------
+
+// --------------------------------------------------------------------------
+// Intercom controls: door opener (hold 1 s) and doorbell on/off
+// --------------------------------------------------------------------------
+
+extern const lv_image_dsc_t img_door_64;      // generated from assets/door_open.svg
+
+static lv_obj_t *s_door_btn;
+static int64_t s_door_open_until;  // ms; button stays green while the opener pulse runs
+static lv_obj_t *s_bell_btn;
+static lv_obj_t *s_bell_icon;           // Material Design Icons glyph label
+static char s_glyph_bell[5], s_glyph_bell_off[5];  // UTF-8 of mdi:bell / mdi:bell-off
+static bool s_bell_on = true;
+
+static int64_t now_ms(void)
+{
+    return esp_timer_get_time() / 1000;
+}
+
+static void door_open(void)
+{
+    if (fermax_io_door_pulse(0) == ESP_OK) {
+        // Green for at least 2 s (or the whole pulse, if longer) as feedback.
+        s_door_open_until = now_ms() + LV_MAX(2000, CONFIG_FERMAX_DOOR_PULSE_DEFAULT_MS);
+        lv_obj_set_style_bg_color(s_door_btn, lv_color_hex(COLOR_REALTIME), 0);
+    }
+}
+
+static void on_door_clicked(lv_event_t *e)
+{
+    door_open();
+}
+
+static void bell_set(bool on, bool save)
+{
+    s_bell_on = on;
+    fermax_io_set_buzzer_mute(!on);  // OC2 is normally-closed: muting energises it
+    lv_label_set_text(s_bell_icon, on ? s_glyph_bell : s_glyph_bell_off);
+    // Blue like the door button when the bell is on, red while it is muted.
+    lv_obj_set_style_bg_color(s_bell_btn, lv_color_hex(on ? COLOR_ACCENT : COLOR_ERROR), 0);
+    ha_mqtt_report_bell(on);
+    if (save) {
+        nvs_handle_t h;
+        if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
+            nvs_set_u8(h, "bell", on ? 1 : 0);
+            nvs_commit(h);
+            nvs_close(h);
+        }
+    }
+}
+
+static void on_bell_clicked(lv_event_t *e)
+{
+    bell_set(!s_bell_on, true);
+}
+
+static lv_obj_t *control_button(lv_obj_t *parent, uint32_t bg, lv_event_cb_t cb)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_height(b, lv_pct(100));
+    lv_obj_set_flex_grow(b, 1);
+    lv_obj_set_style_radius(b, 18, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    return b;
+}
+
+static lv_obj_t *icon_button(lv_obj_t *parent, uint32_t bg, const lv_image_dsc_t *img, lv_event_cb_t cb)
+{
+    lv_obj_t *b = control_button(parent, bg, cb);
+    lv_obj_t *i = lv_image_create(b);
+    lv_image_set_src(i, img);
+    lv_obj_center(i);
+    return b;
+}
+
+// --------------------------------------------------------------------------
+// Three configurable square buttons: each fires a Home Assistant device trigger. Label and
+// icon are set from Home Assistant (text entities) and saved in NVS. Icon + label: icon on
+// top; icon only: a bigger icon; label only: just the text.
+// --------------------------------------------------------------------------
+
+#define HA_TILE       220  // square tiles: 3 x 220 + 2 x 14 = 688 px (screen width minus margins)
+#define HA_ICON_SMALL 96   // icon above a label
+#define HA_ICON_BIG   150  // icon without label
+#define BELL_ICON_PX  80   // doorbell button: about as big as the 64 px door image (MDI glyphs have padding)
+
+static lv_obj_t *s_ha_btn[HA_BUTTON_COUNT];
+static lv_obj_t *s_ha_icon[HA_BUTTON_COUNT];
+static lv_obj_t *s_ha_lbl[HA_BUTTON_COUNT];
+static int64_t s_ha_flash_until[HA_BUTTON_COUNT];
+static char s_ha_text[HA_BUTTON_COUNT][HA_LABEL_MAX + 1];
+static uint32_t s_ha_cp[HA_BUTTON_COUNT];  // icon code point, 0 = none
+static const lv_font_t *s_mdi_small;
+static const lv_font_t *s_mdi_big;
+
+static void utf8_encode(uint32_t cp, char out[5])
+{
+    if (cp < 0x80) {
+        out[0] = (char)cp;
+        out[1] = 0;
+    } else if (cp < 0x800) {
+        out[0] = (char)(0xC0 | (cp >> 6));
+        out[1] = (char)(0x80 | (cp & 0x3F));
+        out[2] = 0;
+    } else if (cp < 0x10000) {
+        out[0] = (char)(0xE0 | (cp >> 12));
+        out[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        out[2] = (char)(0x80 | (cp & 0x3F));
+        out[3] = 0;
+    } else {
+        out[0] = (char)(0xF0 | (cp >> 18));
+        out[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+        out[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        out[3] = (char)(0x80 | (cp & 0x3F));
+        out[4] = 0;
+    }
+}
+
+static void ha_tile_refresh(int i)
+{
+    const bool has_icon = s_ha_cp[i] != 0;
+    const bool has_text = s_ha_text[i][0] != '\0';
+
+    if (has_icon) {
+        char glyph[5];
+        utf8_encode(s_ha_cp[i], glyph);
+        lv_obj_set_style_text_font(s_ha_icon[i], has_text ? s_mdi_small : s_mdi_big, 0);
+        lv_label_set_text(s_ha_icon[i], glyph);
+        lv_obj_remove_flag(s_ha_icon[i], LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(s_ha_icon[i], LV_OBJ_FLAG_HIDDEN);
+    }
+
+    if (has_text || !has_icon) {
+        char fallback[12];
+        snprintf(fallback, sizeof(fallback), "Taste %d", i + 1);
+        lv_label_set_text(s_ha_lbl[i], has_text ? s_ha_text[i] : fallback);
+        lv_obj_set_style_text_color(s_ha_lbl[i], lv_color_hex(has_text ? COLOR_TEXT : COLOR_MUTED), 0);
+        // Label only: the bigger row font; under an icon: the body font, up to two lines.
+        lv_obj_set_style_text_font(s_ha_lbl[i], has_icon ? g_ui_font.body : g_ui_font.label, 0);
+        lv_obj_remove_flag(s_ha_lbl[i], LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(s_ha_lbl[i], LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void nvs_save_str(const char *key, const char *value)
+{
+    nvs_handle_t h;
+    if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_str(h, key, value);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static void ha_label_set(int i, const char *text, bool save)
+{
+    strlcpy(s_ha_text[i], text, sizeof(s_ha_text[i]));
+    ha_tile_refresh(i);
+    if (save) {
+        char key[8];
+        snprintf(key, sizeof(key), "lbl%d", i + 1);
+        nvs_save_str(key, text);
+    }
+    ha_mqtt_report_label(i, text);
+}
+
+static void ha_icon_set(int i, const char *icon, bool save)
+{
+    uint32_t cp = 0;
+    if (icon[0]) {
+        cp = mdi_codepoint(icon);
+        if (cp == 0) {
+            ESP_LOGW("ui", "unknown icon \"%s\" for button %d", icon, i + 1);
+            cp = mdi_codepoint("mdi:help-circle-outline");  // visible hint: the name is wrong
+        }
+    }
+    s_ha_cp[i] = cp;
+    ha_tile_refresh(i);
+    if (save) {
+        char key[8];
+        snprintf(key, sizeof(key), "ico%d", i + 1);
+        nvs_save_str(key, icon);
+    }
+    ha_mqtt_report_icon(i, icon);
+}
+
+static void on_ha_button(lv_event_t *e)
+{
+    const int i = (int)(uintptr_t)lv_event_get_user_data(e);
+    const bool ok = ha_mqtt_state() == HA_STATE_CONNECTED;
+    ha_mqtt_button_pressed(i);
+    // Feedback: green = sent to Home Assistant, red = not connected.
+    lv_obj_set_style_bg_color(s_ha_btn[i], lv_color_hex(ok ? COLOR_REALTIME : COLOR_ERROR), 0);
+    s_ha_flash_until[i] = now_ms() + 600;
+}
+
+static const lv_font_t *mdi_font(int px)
+{
+    lv_font_t *f = lv_tiny_ttf_create_data_ex(mdi_ttf_start, (size_t)(mdi_ttf_end - mdi_ttf_start), px,
+                                              LV_FONT_KERNING_NONE, 16);  // single icons: small cache
+    return f ? f : g_ui_font.title;
+}
+
+static void build_ha_buttons(lv_obj_t *scr)
+{
+    s_mdi_small = mdi_font(HA_ICON_SMALL);
+    s_mdi_big = mdi_font(HA_ICON_BIG);
+
+    lv_obj_t *bar = plain_container(scr);
+    lv_obj_set_size(bar, 720 - 2 * 16, HA_TILE);
+    lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, -76 - 140 - 14);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    nvs_handle_t h = 0;
+    if (nvs_open("ui", NVS_READONLY, &h) != ESP_OK) {
+        h = 0;
+    }
+    for (int i = 0; i < HA_BUTTON_COUNT; i++) {
+        lv_obj_t *b = lv_button_create(bar);
+        lv_obj_set_size(b, HA_TILE, HA_TILE);
+        lv_obj_set_style_radius(b, 18, 0);
+        lv_obj_set_style_shadow_width(b, 0, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(COLOR_ROW), 0);
+        lv_obj_set_style_pad_all(b, 12, 0);
+        lv_obj_set_style_pad_row(b, 4, 0);
+        lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_add_event_cb(b, on_ha_button, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
+        s_ha_btn[i] = b;
+
+        s_ha_icon[i] = text_label(b, s_mdi_small, COLOR_TEXT, "");
+        s_ha_lbl[i] = text_label(b, g_ui_font.body, COLOR_TEXT, "");
+        lv_obj_set_width(s_ha_lbl[i], lv_pct(100));
+        lv_obj_set_style_text_align(s_ha_lbl[i], LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_max_height(s_ha_lbl[i], 2 * lv_font_get_line_height(g_ui_font.label), 0);
+        lv_label_set_long_mode(s_ha_lbl[i], LV_LABEL_LONG_MODE_WRAP);
+
+        char key[8];
+        char text[HA_LABEL_MAX + 1];
+        size_t len = sizeof(text);
+        snprintf(key, sizeof(key), "lbl%d", i + 1);
+        if (h == 0 || nvs_get_str(h, key, text, &len) != ESP_OK) {
+            snprintf(text, sizeof(text), "Taste %d", i + 1);  // never set: placeholder
+        }
+        ha_label_set(i, text, false);
+
+        char icon[HA_ICON_MAX + 1];
+        len = sizeof(icon);
+        snprintf(key, sizeof(key), "ico%d", i + 1);
+        if (h == 0 || nvs_get_str(h, key, icon, &len) != ESP_OK) {
+            icon[0] = '\0';
+        }
+        ha_icon_set(i, icon, false);
+    }
+    if (h) {
+        nvs_close(h);
+    }
+}
+
+// Commands from Home Assistant arrive on the MQTT task. They are queued and applied here in
+// the LVGL task: taking the display lock from the MQTT task could deadlock against the LVGL
+// task publishing a state report through the MQTT client.
+typedef enum { HA_CMD_DOOR, HA_CMD_BELL, HA_CMD_BRIGHTNESS, HA_CMD_AUTO, HA_CMD_LABEL, HA_CMD_ICON } ha_cmd_type_t;
+typedef struct {
+    ha_cmd_type_t type;
+    int value;
+    char text[HA_ICON_MAX + 1];  // label or icon name
+} ha_cmd_t;
+
+static QueueHandle_t s_ha_q;
+
+static void ha_queue(ha_cmd_type_t type, int value, const char *text)
+{
+    ha_cmd_t c = { .type = type, .value = value };
+    if (text) {
+        strlcpy(c.text, text, sizeof(c.text));
+    }
+    if (s_ha_q) {
+        xQueueSend(s_ha_q, &c, 0);
+    }
+}
+
+static void cb_door(void) { ha_queue(HA_CMD_DOOR, 0, NULL); }
+static void cb_bell(bool on) { ha_queue(HA_CMD_BELL, on, NULL); }
+static void cb_brightness(int pct) { ha_queue(HA_CMD_BRIGHTNESS, pct, NULL); }
+static void cb_auto(bool on) { ha_queue(HA_CMD_AUTO, on, NULL); }
+static void cb_label(int i, const char *text) { ha_queue(HA_CMD_LABEL, i, text); }
+static void cb_icon(int i, const char *icon) { ha_queue(HA_CMD_ICON, i, icon); }
+
+static const ha_callbacks_t s_ha_callbacks = {
+    .door_open = cb_door,
+    .bell_set = cb_bell,
+    .brightness_set = cb_brightness,
+    .auto_brightness_set = cb_auto,
+    .label_set = cb_label,
+    .icon_set = cb_icon,
+};
+
+const ha_callbacks_t *ui_ha_callbacks(void)
+{
+    return &s_ha_callbacks;
+}
+
+static void ha_cmd_timer_cb(lv_timer_t *t)
+{
+    ha_cmd_t c;
+    while (s_ha_q && xQueueReceive(s_ha_q, &c, 0) == pdTRUE) {
+        switch (c.type) {
+        case HA_CMD_DOOR:
+            door_open();
+            break;
+        case HA_CMD_BELL:
+            bell_set(c.value != 0, true);
+            break;
+        case HA_CMD_BRIGHTNESS:
+            ui_brightness_set_manual(c.value);
+            break;
+        case HA_CMD_AUTO:
+            ui_brightness_set_auto(c.value != 0);
+            break;
+        case HA_CMD_LABEL:
+            if (c.value >= 0 && c.value < HA_BUTTON_COUNT) {
+                c.text[HA_LABEL_MAX] = '\0';
+                ha_label_set(c.value, c.text, true);
+            }
+            break;
+        case HA_CMD_ICON:
+            if (c.value >= 0 && c.value < HA_BUTTON_COUNT) {
+                ha_icon_set(c.value, c.text, true);
+            }
+            break;
+        }
+    }
+    for (int i = 0; i < HA_BUTTON_COUNT; i++) {
+        if (s_ha_flash_until[i] && now_ms() >= s_ha_flash_until[i]) {
+            s_ha_flash_until[i] = 0;
+            lv_obj_set_style_bg_color(s_ha_btn[i], lv_color_hex(COLOR_ROW), 0);
+        }
+    }
+}
+
+static void build_controls(lv_obj_t *scr)
+{
+    lv_obj_t *bar = plain_container(scr);
+    lv_obj_set_size(bar, 720 - 2 * 16, 140);
+    lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, -76);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(bar, 14, 0);
+
+    // Door opener: a single tap sends one opener pulse (length and hard cap in fermax_io).
+    s_door_btn = icon_button(bar, COLOR_ACCENT, &img_door_64, on_door_clicked);
+    // Doorbell: tap toggles on (mdi:bell, blue) / off (mdi:bell-off, red).
+    utf8_encode(mdi_codepoint("mdi:bell"), s_glyph_bell);
+    utf8_encode(mdi_codepoint("mdi:bell-off"), s_glyph_bell_off);
+    s_bell_btn = control_button(bar, COLOR_ACCENT, on_bell_clicked);
+    s_bell_icon = text_label(s_bell_btn, mdi_font(BELL_ICON_PX), COLOR_TEXT, s_glyph_bell);
+    lv_obj_center(s_bell_icon);
+
+    // Restore the last setting (default: bell on).
+    uint8_t on = 1;
+    nvs_handle_t h;
+    if (nvs_open("ui", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "bell", &on);
+        nvs_close(h);
+    }
+    bell_set(on, false);
+}
+
+static void controls_update(void)
+{
+    if (s_door_open_until && now_ms() >= s_door_open_until) {
+        s_door_open_until = 0;
+        lv_obj_set_style_bg_color(s_door_btn, lv_color_hex(COLOR_ACCENT), 0);
+    }
+}
+
+static void on_header_long_pressed(lv_event_t *e)
+{
+    ui_settings_open();
+}
+
+void ui_init(void)
+{
+    bsp_display_lock(-1);
+
+    g_ui_font.clock = ttf(64);
+    g_ui_font.date = ttf(30);
+    g_ui_font.badge = ttf(44);
+    g_ui_font.label = ttf(34);
+    g_ui_font.minutes = ttf(48);
+    g_ui_font.small = ttf(24);
+    g_ui_font.title = ttf(40);
+    g_ui_font.body = ttf(30);
+
+    ui_brightness_init();
+
+    s_snapshot = heap_caps_calloc(MAX_ROWS, sizeof(*s_snapshot), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    assert(s_snapshot != NULL);
+
+    lv_obj_t *scr = lv_screen_active();
+    lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(COLOR_BG), 0);
+    lv_obj_set_style_text_color(scr, lv_color_hex(COLOR_TEXT), 0);
+
+    // Header: "19:21  Samstag, 28. November 2026" in one line.
+    // Press and hold it to open the settings.
+    lv_obj_t *header = lv_obj_create(scr);
+    lv_obj_remove_flag(header, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(header, 720 - 2 * 16, 96);
+    lv_obj_align(header, LV_ALIGN_TOP_MID, 0, 20);
+    lv_obj_set_style_bg_opa(header, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_color(header, lv_color_hex(COLOR_ROW_PRESS), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(header, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_set_style_border_width(header, 0, 0);
+    lv_obj_set_style_radius(header, 18, 0);
+    lv_obj_set_style_pad_hor(header, 16, 0);
+    lv_obj_set_style_pad_ver(header, 0, 0);
+    lv_obj_set_style_pad_column(header, 24, 0);
+    lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_event_cb(header, on_header_long_pressed, LV_EVENT_LONG_PRESSED, NULL);
+
+    s_time = text_label(header, g_ui_font.clock, COLOR_TEXT, "--:--");
+    s_date = text_label(header, g_ui_font.date, COLOR_MUTED, "");
+    lv_obj_set_flex_grow(s_date, 1);
+    lv_label_set_long_mode(s_date, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_translate_y(s_date, 6, 0);  // align the date's baseline with the clock
+
+    lv_obj_t *title = text_label(scr, g_ui_font.small, COLOR_MUTED, "PRATERSTERN");
+    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 32, 140);
+
+    lv_obj_t *list = plain_container(scr);
+    lv_obj_set_size(list, 720 - 2 * 16, LV_SIZE_CONTENT);
+    lv_obj_align(list, LV_ALIGN_TOP_MID, 0, 180);
+    lv_obj_set_style_pad_row(list, 14, 0);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);  // rows inside are the click targets
+
+    s_row_count = g_board_row_count < MAX_ROWS ? g_board_row_count : MAX_ROWS;
+    for (size_t i = 0; i < s_row_count; i++) {
+        build_row(list, i);
+    }
+
+    build_controls(scr);
+    build_ha_buttons(scr);
+    s_ha_q = xQueueCreate(8, sizeof(ha_cmd_t));
+    lv_timer_create(ha_cmd_timer_cb, 100, NULL);
+
+    s_status = text_label(scr, g_ui_font.small, COLOR_MUTED, "");
+    lv_obj_set_width(s_status, 720 - 64);
+    lv_label_set_long_mode(s_status, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_align(s_status, LV_ALIGN_BOTTOM_LEFT, 32, -28);
+
+    refresh_cb(NULL);
+    lv_timer_create(refresh_cb, 1000, NULL);
+
+    bsp_display_unlock();
+}

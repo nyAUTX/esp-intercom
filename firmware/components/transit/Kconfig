@@ -1,0 +1,20 @@
+menu "Departures (ÖBB)"
+
+    config TRANSIT_OEBB_MGATE
+        bool "Use ÖBB HAFAS mgate (live data for every train)"
+        default y
+        help
+            mgate reports a real-time departure time (dTimeR) for every train with live
+            data, also when it is on time. If it fails, the classic stboard.exe endpoint
+            is used automatically (no key, but it only reports delays as real-time).
+
+    config TRANSIT_OEBB_AID
+        string "mgate client ID (AID)"
+        default "OWDL4fE4ixNiPBBm"
+        depends on TRANSIT_OEBB_MGATE
+        help
+            Client ID of ÖBB's own web timetable (fahrplan.oebb.at), not a personal key.
+            Change it here if ÖBB ever replaces it (the log then shows
+            "OEBB mgate failed ... falling back to stboard.exe").
+
+endmenu
