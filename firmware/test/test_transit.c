@@ -314,6 +314,84 @@ static void test_oebb(const char *fixtures)
     CHECK(oebb_parse_stboard("no json here", 12, oebb_collect, &c) == -1);
 }
 
+// --- ÖBB mgate --------------------------------------------------------------------
+
+typedef struct {
+    int total, sbahn, rex, other, realtime;
+    int64_t first;
+    char first_line[16];
+    char first_dest[96];
+} mgate_collect_t;
+
+static void mgate_collect(void *ctx, const char *product, const char *dest, int64_t when, bool realtime)
+{
+    mgate_collect_t *c = ctx;
+    if (c->total == 0) {
+        c->first = when;
+        snprintf(c->first_line, sizeof(c->first_line), "%s", product);
+        snprintf(c->first_dest, sizeof(c->first_dest), "%s", dest);
+    }
+    c->total++;
+    if (strncmp(product, "S ", 2) == 0) {
+        c->sbahn++;
+    } else if (strncmp(product, "REX ", 4) == 0) {
+        c->rex++;
+    } else {
+        c->other++;
+    }
+    c->realtime += realtime;
+}
+
+static void test_oebb_mgate(const char *fixtures)
+{
+    size_t len;
+    char *json = read_file(fixtures, "oebb_mgate_north.json", &len);
+    mgate_collect_t c;
+    memset(&c, 0, sizeof(c));
+    int n = oebb_parse_mgate(json, len, mgate_collect, &c);
+    printf("  OEBB mgate north: %d departures (%d S-Bahn, %d REX, %d other), %d live (dTimeR)\n",
+           n, c.sbahn, c.rex, c.other, c.realtime);
+    CHECK(n == 20);
+    CHECK(c.sbahn > 0 && c.rex > 0);
+    CHECK(c.realtime == 18);  // captured 2026-11-29 10:42: 18 of 20 with dTimeR
+    CHECK(strcmp(c.first_line, "S 1") == 0);
+    CHECK(strcmp(c.first_dest, "Wien Floridsdorf") == 0);
+    CHECK_EQ_I64(c.first, vt_utc_from_civil(2026, 11, 29, 9, 44, 0));  // 10:44 CET
+    free(json);
+
+    json = read_file(fixtures, "oebb_mgate_south.json", &len);
+    memset(&c, 0, sizeof(c));
+    n = oebb_parse_mgate(json, len, mgate_collect, &c);
+    printf("  OEBB mgate south: %d departures (%d S-Bahn) - Stammstrecke closed\n", n, c.sbahn);
+    CHECK(n > 0);
+    CHECK(c.sbahn == 0 && c.rex == 0);
+    free(json);
+
+    // Synthetic: on-time live train, timetable-only train, cancelled train, after midnight.
+    const char *synthetic =
+        "{\"svcResL\":[{\"err\":\"OK\",\"res\":{\"common\":{\"prodL\":["
+        "{\"name\":\"S 7 (Zug-Nr. 1)\",\"nameS\":\"S 7\"},{\"name\":\"REX 7\",\"nameS\":\"REX 7\"}]},"
+        "\"jnyL\":["
+        "{\"date\":\"20261129\",\"dirTxt\":\"Flughafen Wien\",\"prodX\":0,"
+        "\"stbStop\":{\"dTimeS\":\"235800\",\"dTimeR\":\"235800\",\"dTZOffset\":60}},"
+        "{\"date\":\"20261129\",\"dirTxt\":\"Wolfsthal\",\"prodX\":1,"
+        "\"stbStop\":{\"dTimeS\":\"01003000\",\"dTZOffset\":60}},"
+        "{\"date\":\"20261129\",\"dirTxt\":\"X\",\"prodX\":0,"
+        "\"stbStop\":{\"dTimeS\":\"235900\",\"dCncl\":true}}"
+        "]}}]}";
+    memset(&c, 0, sizeof(c));
+    n = oebb_parse_mgate(synthetic, strlen(synthetic), mgate_collect, &c);
+    CHECK(n == 2);                       // cancelled train skipped
+    CHECK(c.realtime == 1);              // dTimeR present = live, even when on time
+    CHECK(strcmp(c.first_line, "S 7") == 0 && strcmp(c.first_dest, "Flughafen Wien") == 0);
+    CHECK_EQ_I64(c.first, vt_utc_from_civil(2026, 11, 29, 22, 58, 0));
+
+    // Error answer (e.g. changed client ID) -> -1 so the caller can fall back to stboard.
+    const char *error = "{\"svcResL\":[{\"err\":\"AUTH\",\"errTxt\":\"invalid aid\"}]}";
+    CHECK(oebb_parse_mgate(error, strlen(error), mgate_collect, &c) == -1);
+    CHECK(oebb_parse_mgate("garbage", 7, mgate_collect, &c) == -1);
+}
+
 // --- ambient light ------------------------------------------------------------
 
 static int approx(float a, float b, float tol)
@@ -364,6 +442,7 @@ int main(int argc, char **argv)
     test_board();
     test_wl(fixtures);
     test_oebb(fixtures);
+    test_oebb_mgate(fixtures);
     test_ambient();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

@@ -5,6 +5,7 @@
 #include "freertos/task.h"
 #include "freertos/timers.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_check.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
@@ -26,6 +27,10 @@ static char s_ssid[33];
 static volatile bool s_time_synced;
 static volatile bool s_scanning;
 static TimerHandle_t s_retry_timer;
+static TimerHandle_t s_watchdog_timer;
+static int64_t s_last_attempt_us;
+
+static void wifi_connect(const char *why);
 static int s_retry_count;
 
 static net_scan_state_t s_scan_state = NET_SCAN_IDLE;
@@ -153,7 +158,7 @@ esp_err_t net_set_credentials(const char *ssid, const char *password)
     esp_wifi_disconnect();
     ESP_RETURN_ON_ERROR(apply_config(ssid, password ? password : ""), TAG, "set config");
     set_status(NET_STATE_CONNECTING, 0);
-    esp_wifi_connect();
+    wifi_connect("new credentials");
     return ESP_OK;
 }
 
@@ -161,10 +166,34 @@ esp_err_t net_set_credentials(const char *ssid, const char *password)
 // Events
 // ---------------------------------------------------------------------------
 
+static void wifi_connect(const char *why)
+{
+    s_last_attempt_us = esp_timer_get_time();
+    const esp_err_t err = esp_wifi_connect();
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "connect (%s) failed: %s", why, esp_err_to_name(err));
+    }
+}
+
+// Safety net: retries normally start from a DISCONNECTED event. If a connection attempt is
+// swallowed without any event (seen with the ESP32-C6 over esp_hosted), nothing would ever
+// retry - so while not connected, try again after 20 s without news.
+static void watchdog_cb(TimerHandle_t t)
+{
+    if (s_scanning || !is_configured() || net_get_status().state == NET_STATE_CONNECTED) {
+        return;
+    }
+    if (esp_timer_get_time() - s_last_attempt_us > 20 * 1000000LL) {
+        ESP_LOGW(TAG, "no Wi-Fi event for 20 s - retrying");
+        esp_wifi_disconnect();
+        wifi_connect("watchdog");
+    }
+}
+
 static void retry_cb(TimerHandle_t t)
 {
     if (!s_scanning && is_configured()) {
-        esp_wifi_connect();
+        wifi_connect("retry");
     }
 }
 
@@ -172,7 +201,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         if (is_configured()) {
-            esp_wifi_connect();
+            wifi_connect("start");
         }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = data;
@@ -287,7 +316,7 @@ static void scan_task(void *arg)
 
     s_scanning = false;
     if (is_configured() && net_get_status().state != NET_STATE_CONNECTED) {
-        esp_wifi_connect();
+        wifi_connect("after scan");
     }
     vTaskDelete(NULL);
 }
@@ -353,9 +382,11 @@ esp_err_t net_start(void)
     ESP_RETURN_ON_ERROR(esp_wifi_init(&init_cfg), TAG, "wifi init");
 
     s_retry_timer = xTimerCreate("wifi_retry", pdMS_TO_TICKS(1000), pdFALSE, NULL, retry_cb);
-    if (s_retry_timer == NULL) {
+    s_watchdog_timer = xTimerCreate("wifi_wd", pdMS_TO_TICKS(5000), pdTRUE, NULL, watchdog_cb);
+    if (s_retry_timer == NULL || s_watchdog_timer == NULL) {
         return ESP_ERR_NO_MEM;
     }
+    xTimerStart(s_watchdog_timer, 0);
 
     ESP_RETURN_ON_ERROR(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL), TAG, "wifi evt");
     ESP_RETURN_ON_ERROR(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL), TAG, "ip evt");

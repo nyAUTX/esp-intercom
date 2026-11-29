@@ -31,6 +31,15 @@ typedef void (*oebb_dep_cb_t)(void *ctx, const char *product, const char *destin
 int oebb_parse_stboard(const char *body, size_t len, oebb_dep_cb_t cb, void *ctx);
 
 /**
+ * Parse an ÖBB HAFAS "mgate" StationBoard response (JSON, UTF-8).
+ * Live data: a departure with a real-time time (stbStop.dTimeR) is reported with
+ * realtime = true and that time; without dTimeR it is timetable-only (dTimeS).
+ * Cancelled departures (dCncl) are skipped. product = prodL[].nameS, e.g. "S 1", "REX 2".
+ * Returns the number of departures reported, or -1 on an error response (err != "OK").
+ */
+int oebb_parse_mgate(const char *json, size_t len, oebb_dep_cb_t cb, void *ctx);
+
+/**
  * Clean an ÖBB text field that has already been converted to UTF-8: decode
  * HTML entities (&#252; &amp; ...) and strip tags (<b>...</b>).
  * Always NUL-terminates; truncates to out_size (may cut a multi-byte char only

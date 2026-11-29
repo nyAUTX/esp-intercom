@@ -261,3 +261,94 @@ int oebb_parse_stboard(const char *body, size_t len, oebb_dep_cb_t cb, void *ctx
     cJSON_Delete(root);
     return count;
 }
+
+// ---------------------------------------------------------------------------
+// ÖBB HAFAS mgate (JSON)
+// ---------------------------------------------------------------------------
+
+// HAFAS time "HHMMSS", or "DDHHMMSS" with a day offset (after midnight), on date "YYYYMMDD".
+// tz_offset_min: the stop's UTC offset in minutes (dTZOffset); if absent, Vienna rules apply.
+static bool mgate_time(const char *date, const char *time, const cJSON *tz_offset, int64_t *out)
+{
+    int y, mo, d, days = 0, h, mi, se;
+    if (date == NULL || time == NULL || sscanf(date, "%4d%2d%2d", &y, &mo, &d) != 3) {
+        return false;
+    }
+    const size_t tlen = strlen(time);
+    if (tlen == 8) {
+        if (sscanf(time, "%2d%2d%2d%2d", &days, &h, &mi, &se) != 4) {
+            return false;
+        }
+    } else if (tlen == 6) {
+        if (sscanf(time, "%2d%2d%2d", &h, &mi, &se) != 3) {
+            return false;
+        }
+    } else {
+        return false;
+    }
+    const int64_t local = vt_utc_from_civil(y, mo, d, h, mi, se) + (int64_t)days * 86400;
+    if (cJSON_IsNumber(tz_offset)) {
+        *out = local - (int64_t)tz_offset->valueint * 60;
+    } else {
+        *out = vt_vienna_to_utc(y, mo, d, h, mi) + se + (int64_t)days * 86400;
+    }
+    return true;
+}
+
+int oebb_parse_mgate(const char *json, size_t len, oebb_dep_cb_t cb, void *ctx)
+{
+    cJSON *root = cJSON_ParseWithLength(json, len);
+    if (root == NULL) {
+        return -1;
+    }
+    const cJSON *svc = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(root, "svcResL"), 0);
+    const char *err = str_item(svc, "err");
+    const cJSON *res = cJSON_GetObjectItemCaseSensitive(svc, "res");
+    if (err == NULL || strcmp(err, "OK") != 0 || res == NULL) {
+        cJSON_Delete(root);
+        return -1;
+    }
+    const cJSON *prods = PATH(res, "common", "prodL");
+    const cJSON *journeys = cJSON_GetObjectItemCaseSensitive(res, "jnyL");
+    if (!cJSON_IsArray(journeys)) {
+        cJSON_Delete(root);
+        return 0;  // valid answer, no departures
+    }
+
+    int count = 0;
+    const cJSON *j;
+    cJSON_ArrayForEach(j, journeys) {
+        const cJSON *stop = cJSON_GetObjectItemCaseSensitive(j, "stbStop");
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(stop, "dCncl"))) {
+            continue;  // cancelled
+        }
+        const cJSON *prod_x = cJSON_GetObjectItemCaseSensitive(j, "prodX");
+        const cJSON *prod = cJSON_IsNumber(prod_x) ? cJSON_GetArrayItem(prods, prod_x->valueint) : NULL;
+        const char *product = str_item(prod, "nameS");
+        if (product == NULL || product[0] == '\0') {
+            product = str_item(prod, "name");
+        }
+        if (product == NULL) {
+            continue;
+        }
+
+        const char *date = str_item(j, "date");
+        const cJSON *tz = cJSON_GetObjectItemCaseSensitive(stop, "dTZOffset");
+        int64_t when;
+        bool realtime = false;
+        // Live data = a real-time departure time is present (dTimeR), even when on time.
+        if (mgate_time(date, str_item(stop, "dTimeR"), tz, &when)) {
+            realtime = true;
+        } else if (!mgate_time(date, str_item(stop, "dTimeS"), tz, &when)) {
+            continue;
+        }
+
+        const char *dest = str_item(j, "dirTxt");
+        char dest_clean[96];
+        oebb_clean_text(dest ? dest : "", dest ? strlen(dest) : 0, dest_clean, sizeof(dest_clean));
+        cb(ctx, product, dest_clean, when, realtime);
+        count++;
+    }
+    cJSON_Delete(root);
+    return count;
+}

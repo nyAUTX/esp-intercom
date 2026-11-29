@@ -70,6 +70,7 @@ Configured in `components/transit/src/board_config.c`:
 - On the home screen, departures less than 5 minutes away are hidden.
 - Hold the clock/date line to open the settings (Wi-Fi).
 - Data: Wiener Linien in **one** request for all rows and both directions every 15 s; ÖBB one request per direction (2) every 40 s. Switching direction never triggers a request.
+- ÖBB source: HAFAS `mgate` (JSON). A departure with a real-time time (`dTimeR`) is live (green icon), also when on time; without `dTimeR` it is timetable-only. Needs the client ID of ÖBB's web timetable (menuconfig → Departures (ÖBB)). If mgate fails, `stboard.exe` is used automatically (no key, but it only marks delayed trains as live).
 
 ## Intercom controls (home screen)
 

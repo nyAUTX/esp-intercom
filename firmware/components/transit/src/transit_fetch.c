@@ -37,6 +37,16 @@ static void *cjson_psram_malloc(size_t size)
 #define URL_MAX             512
 
 #define WL_URL_BASE   "https://www.wienerlinien.at/ogd_realtime/monitor?"
+// ÖBB primary: HAFAS mgate (JSON). Has live data for every train that reports it (dTimeR),
+// also when on time. Needs the client ID of ÖBB's own web timetable (menuconfig).
+#define OEBB_MGATE_URL "https://fahrplan.oebb.at/bin/mgate.exe"
+#define OEBB_MGATE_FMT "{\"id\":\"1\",\"ver\":\"1.67\",\"lang\":\"deu\","                                   \
+                       "\"auth\":{\"type\":\"AID\",\"aid\":\"%s\"},"                                       \
+                       "\"client\":{\"id\":\"OEBB\",\"type\":\"WEB\",\"name\":\"webapp\",\"l\":\"vs_webapp\"}," \
+                       "\"formatted\":false,\"svcReqL\":[{\"meth\":\"StationBoard\",\"req\":{"            \
+                       "\"type\":\"DEP\",\"stbLoc\":{\"lid\":\"A=1@L=%s@\"},"                              \
+                       "\"dirLoc\":{\"lid\":\"A=1@L=%s@\"},\"maxJny\":20}}]}"
+// ÖBB fallback: classic stboard.exe (no key; only reports deviations as real-time).
 #define OEBB_URL_FMT  "https://fahrplan.oebb.at/bin/stboard.exe/dn?L=vs_scotty.vs_liveticker" \
                       "&evaId=%s&dirInput=%s&boardType=dep&start=yes&showJourneys=20"        \
                       "&additionalTime=0&outputMode=tickerDataOnly&productsFilter=1111111111111"
@@ -94,11 +104,13 @@ static esp_err_t on_http_event(esp_http_client_event_t *e)
     return ESP_OK;
 }
 
-static bool http_get(const char *url, http_buf_t *body)
+// GET, or POST with a JSON body when post_json is not NULL.
+static bool http_request(const char *url, const char *post_json, http_buf_t *body)
 {
     body->len = 0;
     esp_http_client_config_t cfg = {
         .url = url,
+        .method = post_json ? HTTP_METHOD_POST : HTTP_METHOD_GET,
         .event_handler = on_http_event,
         .user_data = body,
         .crt_bundle_attach = esp_crt_bundle_attach,
@@ -110,16 +122,25 @@ static bool http_get(const char *url, http_buf_t *body)
     if (client == NULL) {
         return false;
     }
+    if (post_json) {
+        esp_http_client_set_header(client, "Content-Type", "application/json");
+        esp_http_client_set_post_field(client, post_json, (int)strlen(post_json));
+    }
     esp_err_t err = esp_http_client_perform(client);
     const int status = esp_http_client_get_status_code(client);
     esp_http_client_cleanup(client);
 
     if (err != ESP_OK || status != 200 || body->len == 0) {
-        ESP_LOGW(TAG, "GET failed (%s, HTTP %d, %u bytes): %.80s",
+        ESP_LOGW(TAG, "%s failed (%s, HTTP %d, %u bytes): %.80s", post_json ? "POST" : "GET",
                  esp_err_to_name(err), status, (unsigned)body->len, url);
         return false;
     }
     return true;
+}
+
+static bool http_get(const char *url, http_buf_t *body)
+{
+    return http_request(url, NULL, body);
 }
 
 // --------------------------------------------------------------------------
@@ -193,9 +214,14 @@ typedef struct {
     const char *via;
 } oebb_ctx_t;
 
+static int s_oebb_count;     // departures in the last update (all products), for the log
+static int s_oebb_realtime;  // ... of which with live data
+
 static void oebb_on_dep(void *ctx, const char *product, const char *dest, int64_t when, bool realtime)
 {
     const oebb_ctx_t *c = ctx;
+    s_oebb_count++;
+    s_oebb_realtime += realtime;
     for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
         const board_row_cfg_t *cfg = &g_board_rows[r];
         if (cfg->src != TRANSIT_SRC_OEBB || !board_product_matches(product, cfg->line_match)) {
@@ -221,6 +247,7 @@ static bool fetch_oebb(void)
     bool dir_ok[MAX_ROWS][BOARD_DIRS] = { 0 };
 
     memset(s_tmp, 0, sizeof(*s_tmp) * MAX_ROWS);
+    s_oebb_count = s_oebb_realtime = 0;
     for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
         if (g_board_rows[r].src != TRANSIT_SRC_OEBB) {
             continue;
@@ -239,11 +266,27 @@ static bool fetch_oebb(void)
             }
             done[done_n++] = via;
 
-            char url[URL_MAX];
-            snprintf(url, sizeof(url), OEBB_URL_FMT, g_board_oebb_station, via);
             oebb_ctx_t ctx = { .via = via };
-            const bool ok = http_get(url, &s_body) &&
-                            oebb_parse_stboard(s_body.data, s_body.len, oebb_on_dep, &ctx) >= 0;
+            bool ok = false;
+#if CONFIG_TRANSIT_OEBB_MGATE
+            // Primary: mgate (live data incl. on-time trains). A parse error adds nothing, so
+            // falling back below can't produce duplicates.
+            char *req = malloc(768);
+            if (req) {
+                snprintf(req, 768, OEBB_MGATE_FMT, CONFIG_TRANSIT_OEBB_AID, g_board_oebb_station, via);
+                ok = http_request(OEBB_MGATE_URL, req, &s_body) &&
+                     oebb_parse_mgate(s_body.data, s_body.len, oebb_on_dep, &ctx) >= 0;
+                free(req);
+            }
+            if (!ok) {
+                ESP_LOGW(TAG, "OEBB mgate failed for %s - falling back to stboard.exe", via);
+            }
+#endif
+            if (!ok) {
+                char url[URL_MAX];
+                snprintf(url, sizeof(url), OEBB_URL_FMT, g_board_oebb_station, via);
+                ok = http_get(url, &s_body) && oebb_parse_stboard(s_body.data, s_body.len, oebb_on_dep, &ctx) >= 0;
+            }
             all_ok &= ok;
             any_ok |= ok;
             if (!ok) {
@@ -277,7 +320,8 @@ static bool fetch_oebb(void)
     }
     xSemaphoreGive(s_lock);
     if (any_ok) {
-        ESP_LOGI(TAG, "OEBB: updated (%s)", all_ok ? "all directions" : "partial");
+        ESP_LOGI(TAG, "OEBB: updated (%s), %d departures, %d live", all_ok ? "all directions" : "partial",
+                 s_oebb_count, s_oebb_realtime);
     }
     return all_ok;
 }
