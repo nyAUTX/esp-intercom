@@ -91,7 +91,9 @@ typedef struct {
     lv_obj_t  *row;
     lv_obj_t  *label;
     min_cell_t cell[BOARD_SHOW_DEPS];
-    lv_obj_t  *empty;
+    lv_obj_t  *empty;       // instead of the times: two lines, right-aligned
+    lv_obj_t  *empty_title; //   "Nächste Abfahrt" / "keine Abfahrten" (small, grey)
+    lv_obj_t  *empty_time;  //   "22:31" (minutes font, white; hidden for "keine Abfahrten")
     int        base;        // default direction right now: 0, or 1 while direction 0 has no departures
     int        manual_dir;  // direction chosen by tapping, -1 = none (follow base)
     int64_t    manual_at;   // monotonic seconds of the tap; expires after MANUAL_DIR_S
@@ -627,7 +629,14 @@ static void build_row(lv_obj_t *parent, size_t i)
         min_cell_create(&r->cell[k], r->row, g_ui_font.minutes, g_ui_font.small, 80, 110, -4);
     }
 
-    r->empty = text_label(r->row, g_ui_font.small, COLOR_MUTED, "keine Abfahrten");
+    r->empty = plain_container(r->row);
+    lv_obj_set_size(r->empty, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(r->empty, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(r->empty, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_row(r->empty, 0, 0);
+    r->empty_title = text_label(r->empty, g_ui_font.small, COLOR_MUTED, "keine Abfahrten");
+    r->empty_time = text_label(r->empty, g_ui_font.minutes, COLOR_TEXT, "");
+    lv_obj_add_flag(r->empty_time, LV_OBJ_FLAG_HIDDEN);
 
     r->base = 0;
     r->manual_dir = -1;
@@ -675,16 +684,26 @@ static void update_row(size_t i, const board_row_data_t *data, int64_t now, bool
     if (shown > 0) {
         lv_obj_add_flag(r->empty, LV_OBJ_FLAG_HIDDEN);
     } else {
-        // Nothing within CLOCK_AFTER_MIN: when the next one goes, or that there is none.
-        char empty[48] = "keine Abfahrten";
+        // Nothing within CLOCK_AFTER_MIN: when the next one goes (two lines: "Nächste Abfahrt",
+        // then the time in the minutes font), or that there is none.
+        const char *title = "keine Abfahrten";
         if (n > 0) {
             const time_t t = (time_t)deps[0]->when;
             struct tm tm;
             localtime_r(&t, &tm);
-            snprintf(empty, sizeof(empty), "Nächste Abfahrt: %d:%02d", tm.tm_hour, tm.tm_min);
+            char hhmm[8];
+            snprintf(hhmm, sizeof(hhmm), "%d:%02d", tm.tm_hour, tm.tm_min);
+            if (strcmp(lv_label_get_text(r->empty_time), hhmm) != 0) {
+                lv_label_set_text(r->empty_time, hhmm);
+            }
+            lv_obj_set_style_text_color(r->empty_time, lv_color_hex(stale ? COLOR_MUTED : COLOR_TEXT), 0);
+            lv_obj_remove_flag(r->empty_time, LV_OBJ_FLAG_HIDDEN);
+            title = "Nächste Abfahrt";
+        } else {
+            lv_obj_add_flag(r->empty_time, LV_OBJ_FLAG_HIDDEN);
         }
-        if (strcmp(lv_label_get_text(r->empty), empty) != 0) {
-            lv_label_set_text(r->empty, empty);
+        if (strcmp(lv_label_get_text(r->empty_title), title) != 0) {
+            lv_label_set_text(r->empty_title, title);
         }
         lv_obj_remove_flag(r->empty, LV_OBJ_FLAG_HIDDEN);
     }
