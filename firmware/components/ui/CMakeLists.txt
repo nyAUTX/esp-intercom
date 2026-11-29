@@ -1,7 +1,8 @@
 idf_component_register(
     SRCS "ui.c" "ui_settings.c" "mdi_icons.c" "img_sbahn_80.c" "img_airplane_22.c"
          "img_door_64.c" "img_cityjet_desiro.c" "img_cityjet_doppelstock.c"
-         "img_wien_type_u.c" "img_wien_type_x.c"
+         "img_wien_type_u.c" "img_wien_type_x.c" "img_u1_text.c" "img_u2_text.c" "img_o_text.c"
+         "img_oebb_logo.c" "img_wl_logo.c"
     INCLUDE_DIRS "include"
     REQUIRES ha_mqtt
     PRIV_REQUIRES net transit lwip esp_timer heap fermax_io nvs_flash ambient ota

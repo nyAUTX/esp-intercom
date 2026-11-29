@@ -28,6 +28,11 @@ extern const uint8_t mdi_ttf_start[] asm("_binary_materialdesignicons_webfont_tt
 extern const uint8_t mdi_ttf_end[] asm("_binary_materialdesignicons_webfont_ttf_end");
 
 extern const lv_image_dsc_t img_sbahn_80;     // generated from assets/S-Bahn_Austria.svg
+extern const lv_image_dsc_t img_u1_text;      // assets/wien_u1.svg: white "U1" lettering only
+extern const lv_image_dsc_t img_u2_text;      // assets/wien_u2.svg: white "U2" lettering only
+extern const lv_image_dsc_t img_o_text;       // assets/wien_o.svg: bold "O" in the same style
+extern const lv_image_dsc_t img_oebb_logo;    // assets/oebb_logo.svg (from the ÖBB logo PDF)
+extern const lv_image_dsc_t img_wl_logo;      // assets/wiener_linien_logo.svg
 extern const lv_image_dsc_t img_airplane_22;  // generated from assets/airplane.svg
 extern const lv_image_dsc_t img_cityjet_desiro;       // assets/cityjet_desiro.png (tools/png_to_lvgl.py)
 extern const lv_image_dsc_t img_cityjet_doppelstock;  // assets/cityjet_doppelstock.png
@@ -356,9 +361,19 @@ static void min_cell_set(min_cell_t *c, const board_dep_t *d, int64_t now, bool 
     }
 }
 
+// Official Wiener Linien lettering for a line badge (instead of text), NULL = text badge.
+static const lv_image_dsc_t *badge_lettering(const char *badge)
+{
+    return strcmp(badge, "U1") == 0   ? &img_u1_text
+           : strcmp(badge, "U2") == 0 ? &img_u2_text
+           : strcmp(badge, "O") == 0  ? &img_o_text
+                                      : NULL;
+}
+
 /**
- * Line badge, 96x80: a rounded rectangle in the line colour with the line name,
- * or a logo image when the row configures one (S-Bahn).
+ * Line badge, 96x80: a rounded rectangle in the line colour with the line name (U1/U2: the
+ * official lettering; wider if it would not fit), or a logo image when the row configures
+ * one (S-Bahn).
  */
 static lv_obj_t *create_badge(lv_obj_t *parent, const board_row_cfg_t *cfg)
 {
@@ -375,9 +390,24 @@ static lv_obj_t *create_badge(lv_obj_t *parent, const board_row_cfg_t *cfg)
     lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(badge, 16, 0);
     lv_obj_set_style_bg_color(badge, lv_color_hex(cfg->badge_bg), 0);
+    const lv_image_dsc_t *lettering = badge_lettering(cfg->badge);
+    if (lettering) {
+        lv_obj_set_width(badge, LV_MAX(96, (int32_t)lettering->header.w + 24));
+        lv_obj_t *img = lv_image_create(badge);
+        lv_image_set_src(img, lettering);
+        lv_obj_center(img);
+        return badge;
+    }
     lv_obj_t *lbl = text_label(badge, g_ui_font.badge, cfg->badge_fg, cfg->badge);
     lv_obj_center(lbl);
     return badge;
+}
+
+// Operator logo (ÖBB / Wiener Linien), directly on the panel.
+static void create_operator_logo(lv_obj_t *parent, const board_row_cfg_t *cfg)
+{
+    lv_obj_t *img = lv_image_create(parent);
+    lv_image_set_src(img, cfg->src == TRANSIT_SRC_OEBB ? &img_oebb_logo : &img_wl_logo);
 }
 
 // --------------------------------------------------------------------------
@@ -477,21 +507,22 @@ static void overview_open(size_t i)
     lv_obj_set_size(s_ov, lv_pct(100), lv_pct(100));
     lv_obj_remove_flag(s_ov, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(s_ov, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(s_ov, LV_OPA_70, 0);
+    lv_obj_set_style_bg_opa(s_ov, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_ov, 0, 0);
     lv_obj_set_style_radius(s_ov, 0, 0);
     lv_obj_set_style_pad_all(s_ov, 0, 0);
     lv_obj_add_event_cb(s_ov, on_overview_clicked, LV_EVENT_CLICKED, NULL);
 
+    // Full screen: 16 departures of 60 px fit with header and hint (1280 px).
     lv_obj_t *panel = lv_obj_create(s_ov);
     make_unclickable(panel);  // taps fall through to the overlay -> close
-    lv_obj_set_size(panel, 720 - 32, LV_SIZE_CONTENT);
-    lv_obj_align(panel, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_size(panel, lv_pct(100), lv_pct(100));
+    lv_obj_remove_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(panel, lv_color_hex(COLOR_ROW), 0);
     lv_obj_set_style_border_width(panel, 0, 0);
-    lv_obj_set_style_radius(panel, 18, 0);
+    lv_obj_set_style_radius(panel, 0, 0);
     lv_obj_set_style_pad_all(panel, 20, 0);
-    lv_obj_set_style_pad_row(panel, 6, 0);
+    lv_obj_set_style_pad_row(panel, 4, 0);
     lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
 
     // Header: line badge + direction.
@@ -500,17 +531,18 @@ static void overview_open(size_t i)
     lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(head, 20, 0);
-    lv_obj_set_style_pad_bottom(head, 8, 0);
+    lv_obj_set_style_pad_bottom(head, 24, 0);  // some air between the title line and the list
     create_badge(head, cfg);
     lv_obj_t *title = text_label(head, g_ui_font.title, COLOR_TEXT, "");
     lv_obj_set_flex_grow(title, 1);
     lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
     lv_label_set_text_fmt(title, "Richtung %s", cfg->dir[s_ov_dir].label);
+    create_operator_logo(head, cfg);  // top right
 
     // Departure lines: [S3]  Hollabrunn ....... (rt) 12
     for (int k = 0; k < BOARD_DETAIL_DEPS; k++) {
         lv_obj_t *item = plain_container(panel);
-        lv_obj_set_size(item, lv_pct(100), 62);
+        lv_obj_set_size(item, lv_pct(100), 60);
         lv_obj_set_flex_flow(item, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(item, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(item, 16, 0);
@@ -538,7 +570,7 @@ static void overview_open(size_t i)
         lv_label_set_long_mode(s_ov_dest[k], LV_LABEL_LONG_MODE_DOTS);
 
         // Clock times in the same font as the minutes; wide enough for "17:51" plus the live icon.
-        min_cell_create(&s_ov_cell[k], item, g_ui_font.label, g_ui_font.label, 116, 62, -3);
+        min_cell_create(&s_ov_cell[k], item, g_ui_font.label, g_ui_font.label, 116, 60, -3);
 
         if (row_has_vehicle_icons(cfg) && row_icons_enabled(cfg)) {
             // Far right, after the minutes: vehicle type icon, with "+N" on top when late
