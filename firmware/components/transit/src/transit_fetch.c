@@ -210,7 +210,7 @@ static bool fetch_wl(void)
 #if CONFIG_TRANSIT_MOCK_DISRUPTIONS
             // Testing: towards Bruno-Marek-Allee only one departure, 60 minutes after the first
             // update (fixed from then on). The row shows "Nächste Abfahrt" and the time for the
-            // first 15 minutes, then counts down from 45 (tap the O row for that direction).
+            // first 10 minutes, then counts down from 50 (tap the O row for that direction).
             if (g_board_rows[r].src == TRANSIT_SRC_WL && strstr(g_board_rows[r].dir[d].label, "Bruno")) {
                 static int64_t s_mock_at;  // set once
                 if (s_mock_at == 0) {

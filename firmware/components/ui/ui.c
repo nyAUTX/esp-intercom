@@ -66,7 +66,8 @@ static const lv_image_dsc_t *vehicle_icon(const board_row_cfg_t *cfg, const boar
 #define MAX_ROWS         8
 #define MANUAL_DIR_S     (30 * 60)  // a direction chosen by tapping is kept this long
 #define STALE_AFTER_S    300        // data older than this is greyed out
-#define CLOCK_AFTER_MIN  45         // further away: clock time ("16:25") instead of minutes
+#define CLOCK_AFTER_MIN  45         // detail view: further away = clock time ("16:25") instead of minutes
+#define ROW_MAX_MIN      50         // home screen rows: minutes only, up to this far away
 #define OVERVIEW_CLOSE_S (30 * 60)
 #define ICON_DIM_OPA     LV_OPA_30  // overview: train icon behind a "+N" delay, or not reachable  // long-press overview closes by itself after 30 minutes
 
@@ -83,6 +84,7 @@ typedef struct {
     lv_obj_t *plane;  // airport train: aeroplane icon at the number's bottom-left
     const lv_font_t *font;
     const lv_font_t *clock_font;  // smaller font for clock times ("16:25"), so they fit the cell
+    int clock_after;              // minutes; further away: clock time (cancelled trains: always)
     int32_t h;        // cell height
     int32_t num_y;    // vertical offset of the number from centre
 } min_cell_t;
@@ -233,6 +235,7 @@ static void min_cell_create(min_cell_t *c, lv_obj_t *parent, const lv_font_t *fo
     lv_obj_set_size(c->box, w, h);
     c->font = font;
     c->clock_font = clock_font;
+    c->clock_after = CLOCK_AFTER_MIN;
     c->h = h;
     c->num_y = num_y;
 
@@ -260,7 +263,7 @@ static void min_cell_set(min_cell_t *c, const board_dep_t *d, int64_t now, bool 
     muted |= d->cancelled;  // cancelled: grey (the detail view strikes time + icon through)
     const uint32_t color = muted ? COLOR_MUTED : d->delay > 0 ? COLOR_ERROR : COLOR_TEXT;  // red = late
     // Far away or cancelled: departure time instead of countdown (cancelled: the planned one).
-    const bool clock = mins > CLOCK_AFTER_MIN || d->cancelled;
+    const bool clock = mins > c->clock_after || d->cancelled;
     const lv_font_t *font = clock ? c->clock_font : c->font;
     char text[12];  // fits any int
 
@@ -627,6 +630,7 @@ static void build_row(lv_obj_t *parent, size_t i)
         // Fixed-width cell, number right-aligned in it: keeps the three times evenly spaced and
         // leaves room for the live / aeroplane icons left of two-digit numbers.
         min_cell_create(&r->cell[k], r->row, g_ui_font.minutes, g_ui_font.small, 80, 110, -4);
+        r->cell[k].clock_after = ROW_MAX_MIN;  // rows only show departures up to here: always minutes
     }
 
     r->empty = plain_container(r->row);
@@ -665,10 +669,10 @@ static void update_row(size_t i, const board_row_data_t *data, int64_t now, bool
     const int n = have_time ? board_next_deps_prefix(&data->dir[r->dir], now, g_board_min_minutes,
                                                      g_board_rows[i].row_prefix, deps, BOARD_SHOW_DEPS)
                             : 0;
-    // The row shows minutes only: departures more than CLOCK_AFTER_MIN away are left out
-    // (the detail view has them with their clock time).
+    // The row shows minutes only: departures more than ROW_MAX_MIN away are left out
+    // (the detail view has them, with their clock time beyond CLOCK_AFTER_MIN).
     int shown = 0;
-    while (shown < n && (deps[shown]->when - now) / 60 <= CLOCK_AFTER_MIN) {
+    while (shown < n && (deps[shown]->when - now) / 60 <= ROW_MAX_MIN) {
         shown++;
     }
     for (int k = 0; k < BOARD_SHOW_DEPS; k++) {
@@ -684,7 +688,7 @@ static void update_row(size_t i, const board_row_data_t *data, int64_t now, bool
     if (shown > 0) {
         lv_obj_add_flag(r->empty, LV_OBJ_FLAG_HIDDEN);
     } else {
-        // Nothing within CLOCK_AFTER_MIN: when the next one goes (two lines: "Nächste Abfahrt",
+        // Nothing within ROW_MAX_MIN: when the next one goes (two lines: "Nächste Abfahrt",
         // then the time in the minutes font), or that there is none.
         const char *title = "keine Abfahrten";
         if (n > 0) {
