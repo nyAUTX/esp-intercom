@@ -59,6 +59,28 @@ int board_dir_append_later(board_dir_data_t *d, const board_dir_data_t *extra, i
     return added;
 }
 
+int board_dir_keep_vehicles(board_dir_data_t *d, const board_dir_data_t *old)
+{
+    int filled = 0;
+    for (int i = 0; i < d->count; i++) {
+        board_dep_t *dep = &d->deps[i];
+        if (dep->vehicle != 0) {
+            continue;
+        }
+        const int64_t planned = dep->when - (int64_t)dep->delay * 60;
+        for (int j = 0; j < old->count; j++) {
+            const board_dep_t *o = &old->deps[j];
+            const int64_t diff = planned - (o->when - (int64_t)o->delay * 60);
+            if (o->vehicle != 0 && diff >= -60 && diff <= 60 && strcmp(o->line, dep->line) == 0) {
+                dep->vehicle = o->vehicle;
+                filled++;
+                break;
+            }
+        }
+    }
+    return filled;
+}
+
 int board_next(const board_dir_data_t *d, int64_t now, int min_minutes,
                int out_minutes[], bool out_realtime[], int max_out)
 {

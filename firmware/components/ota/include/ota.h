@@ -19,7 +19,7 @@ typedef enum {
     OTA_STATE_IDLE,         // not checked yet
     OTA_STATE_CHECKING,
     OTA_STATE_UP_TO_DATE,
-    OTA_STATE_AVAILABLE,    // newer release found, not installed (development build)
+    OTA_STATE_AVAILABLE,    // newer release found, not installed (development build or automatic off)
     OTA_STATE_DOWNLOADING,
     OTA_STATE_FAILED,
 } ota_state_t;
@@ -38,6 +38,10 @@ void ota_check_now(bool install);
 
 /** Snapshot of the update state (thread-safe). */
 ota_status_t ota_get_status(void);
+
+/** Automatic installs on/off (saved in NVS, default on). Off: still checks, installs only by hand. */
+bool ota_auto_enabled(void);
+void ota_set_auto(bool on);
 
 /** Version of the running firmware ("v0.2.0" for release builds). */
 const char *ota_running_version(void);
