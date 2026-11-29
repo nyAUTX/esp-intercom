@@ -52,12 +52,22 @@ idf.py -DP4_SILICON=rev1_3 -B build-rev1_3 build
 
 ## Releases and automatic updates
 
-`.github/workflows/firmware.yml` runs the host tests and builds the firmware on every push. A tag `vX.Y.Z` also creates a GitHub release with two files:
+`main` is protected: changes go in through pull requests. `.github/workflows/firmware.yml` runs two jobs on every pull request to `main` and on every push to `main`: **Host tests**, then **Firmware build**. Both must pass before a pull request can be merged.
+
+A tag `vX.Y.Z` on a commit on `main` also creates a GitHub release. A tag on any other branch fails the run, so nothing reaches the boards that hasn't been merged. The release has two files:
 
 - `esp_intercom.bin`: the app, downloaded by the boards.
 - `esp_intercom_full.bin`: bootloader, partition table and app, for flashing a new board over USB with `esptool.py --chip esp32p4 write_flash 0x0 esp_intercom_full.bin`.
 
-Create a release by pushing a tag:
+Create a release after the pull request is merged, by tagging `main`:
+
+```powershell
+git checkout main
+```
+
+```powershell
+git pull
+```
 
 ```powershell
 git tag v0.2.0
