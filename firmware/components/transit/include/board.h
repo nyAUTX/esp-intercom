@@ -25,6 +25,8 @@ typedef struct {
                                    //   else only for these line prefixes ("S7|REX7")
     int         wl_rbl;     // WL: stop ID (RBL) serving this direction
     const char *oebb_via;   // ÖBB: dirInput station ID that defines this direction
+    char        wl_tt_dir;  // WL: this direction in the WL timetable, 'H' or 'R' (0 = none):
+                            // scheduled departures fill the long-press overview after the live ones
 } board_dir_cfg_t;
 
 typedef struct {
@@ -48,6 +50,7 @@ typedef struct {
     char    dest[BOARD_DEST_LEN];   // destination, UTF-8
     int8_t  barrier_free;           // 1 = low-floor / barrier-free, 0 = not, -1 = unknown (ÖBB)
     uint8_t vehicle;                // ÖBB train type (oebb_vehicle_t), 0 = unknown
+    int16_t delay;                  // ÖBB: minutes late (real-time minus planned), 0 = on time
 } board_dep_t;
 
 typedef struct {
@@ -63,6 +66,7 @@ typedef struct {
 extern const board_row_cfg_t g_board_rows[];
 extern const size_t          g_board_row_count;
 extern const char *const     g_board_oebb_station;   // ÖBB evaId of the stop
+extern const char *const     g_board_wl_stop;        // WL timetable (EFA) stop ID of the station
 extern const int             g_board_min_minutes;    // hide departures sooner than this
 
 void board_dir_clear(board_dir_data_t *d);
@@ -73,6 +77,13 @@ void board_dir_clear(board_dir_data_t *d);
  */
 board_dep_t *board_dir_add(board_dir_data_t *d, int64_t when, bool realtime, const char *line, const char *dest,
                            int barrier_free);  // returns the inserted entry (NULL if dropped)
+
+/**
+ * Append the departures of extra that come after everything in d (more than 60 s after its
+ * last departure, or after now if d is empty). Used to add timetable departures behind the
+ * live ones without duplicates. Returns the number added.
+ */
+int board_dir_append_later(board_dir_data_t *d, const board_dir_data_t *extra, int64_t now);
 
 /**
  * Next departures that are at least min_minutes away from now.

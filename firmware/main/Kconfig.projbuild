@@ -26,6 +26,25 @@ menu "esp-intercom"
             Use 802.11b/g/n only. With some Wi-Fi 6 routers the ESP32-C6 stayed associated
             but most TCP connections timed out in 11ax mode.
 
+    config INTERCOM_OTA_ENABLE
+        bool "Update automatically from GitHub releases"
+        default y
+        help
+            Checks the latest release of INTERCOM_OTA_REPO and installs it when it is newer
+            than a running release build (development builds only by hand, from the Info
+            popup in the settings).
+
+    config INTERCOM_OTA_REPO
+        string "GitHub repository (owner/name) with the firmware releases"
+        default "nyAUTX/esp-intercom"
+        depends on INTERCOM_OTA_ENABLE
+
+    config INTERCOM_OTA_INTERVAL_MIN
+        int "Minutes between update checks"
+        default 60
+        range 10 1440
+        depends on INTERCOM_OTA_ENABLE
+
     config INTERCOM_HEAP_MONITOR
         bool "Log heap usage (internal / DMA / PSRAM)"
         default y

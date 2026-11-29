@@ -13,6 +13,7 @@
 #include "ui.h"
 #include "ambient.h"
 #include "ha_mqtt.h"
+#include "ota.h"
 
 static const char *TAG = "main";
 
@@ -115,6 +116,9 @@ void app_main(void)
     // 6. Home Assistant over MQTT (optional; reconnects on its own).
     ha_mqtt_start(ui_ha_callbacks(), ambient_present());
     xTaskCreate(sysmon_task, "sysmon", 3072, NULL, 1, NULL);
+
+    // 7. Updates from GitHub releases; confirms a freshly installed image once it is online.
+    ota_start();
 
 #if CONFIG_INTERCOM_HEAP_MONITOR
     xTaskCreate(heap_monitor_task, "heapmon", 3072, NULL, 1, NULL);

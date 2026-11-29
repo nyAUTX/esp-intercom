@@ -87,6 +87,72 @@ int wl_parse_monitor(const char *json, size_t len, wl_dep_cb_t cb, void *ctx)
 }
 
 // ---------------------------------------------------------------------------
+// Wiener Linien timetable (EFA departure monitor)
+// ---------------------------------------------------------------------------
+
+static int efa_int(const cJSON *obj, const char *key)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, key);
+    return cJSON_IsString(v) ? atoi(v->valuestring) : cJSON_IsNumber(v) ? v->valueint : -1;
+}
+
+static bool efa_time(const cJSON *dt, int64_t *out)
+{
+    const int y = efa_int(dt, "year"), mo = efa_int(dt, "month"), d = efa_int(dt, "day");
+    const int h = efa_int(dt, "hour"), mi = efa_int(dt, "minute");
+    if (y < 2000 || mo < 1 || d < 1 || h < 0 || mi < 0) {
+        return false;
+    }
+    *out = vt_vienna_to_utc(y, mo, d, h, mi);
+    return true;
+}
+
+static void efa_dep(const cJSON *dep, wl_efa_dep_cb_t cb, void *ctx, int *count)
+{
+    const cJSON *line = cJSON_GetObjectItemCaseSensitive(dep, "servingLine");
+    const cJSON *number = cJSON_GetObjectItemCaseSensitive(line, "number");
+    const cJSON *dir = PATH(line, "liErgRiProj", "direction");
+    const cJSON *dest = cJSON_GetObjectItemCaseSensitive(line, "direction");
+    if (!cJSON_IsString(number) || !cJSON_IsString(dir) || dir->valuestring[0] == '\0') {
+        return;
+    }
+    int64_t when;
+    bool realtime = false;
+    if (efa_time(cJSON_GetObjectItemCaseSensitive(dep, "realDateTime"), &when)) {
+        realtime = true;
+    } else if (!efa_time(cJSON_GetObjectItemCaseSensitive(dep, "dateTime"), &when)) {
+        return;
+    }
+    const char *d = cJSON_IsString(dest) ? dest->valuestring : "";
+    if (strncmp(d, "Wien ", 5) == 0) {
+        d += 5;  // "Wien Aspernstraße" -> "Aspernstraße", as in the realtime monitor
+    }
+    cb(ctx, number->valuestring, dir->valuestring[0], d, when, realtime);
+    (*count)++;
+}
+
+int wl_parse_efa_dm(const char *json, size_t len, wl_efa_dep_cb_t cb, void *ctx)
+{
+    cJSON *root = cJSON_ParseWithLength(json, len);
+    if (root == NULL || cJSON_GetObjectItemCaseSensitive(root, "dm") == NULL) {
+        cJSON_Delete(root);
+        return -1;
+    }
+    int count = 0;
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(root, "departureList");
+    if (cJSON_IsArray(list)) {
+        const cJSON *dep;
+        cJSON_ArrayForEach(dep, list) {
+            efa_dep(dep, cb, ctx, &count);
+        }
+    } else if (cJSON_IsObject(list)) {
+        efa_dep(list, cb, ctx, &count);  // EFA sends a single departure as an object
+    }
+    cJSON_Delete(root);
+    return count;
+}
+
+// ---------------------------------------------------------------------------
 // ÖBB
 // ---------------------------------------------------------------------------
 
@@ -238,6 +304,7 @@ int oebb_parse_stboard(const char *body, size_t len, oebb_dep_cb_t cb, void *ctx
         if (product == NULL || !parse_local(str_item(j, "da"), str_item(j, "ti"), &when)) {
             continue;
         }
+        const int64_t planned = when;
 
         bool realtime = false;
         const cJSON *rt = cJSON_GetObjectItemCaseSensitive(j, "rt");
@@ -255,7 +322,8 @@ int oebb_parse_stboard(const char *body, size_t len, oebb_dep_cb_t cb, void *ctx
 
         char dest_clean[96];
         oebb_clean_text(dest ? dest : "", dest ? strlen(dest) : 0, dest_clean, sizeof(dest_clean));
-        cb(ctx, product, dest_clean, when, realtime, OEBB_VEHICLE_UNKNOWN);  // no remarks here
+        cb(ctx, product, dest_clean, when, realtime, (int)((when - planned) / 60),
+           OEBB_VEHICLE_UNKNOWN);  // no remarks here
         count++;
     }
     cJSON_Delete(root);
@@ -335,13 +403,16 @@ int oebb_parse_mgate(const char *json, size_t len, oebb_dep_cb_t cb, void *ctx)
 
         const char *date = str_item(j, "date");
         const cJSON *tz = cJSON_GetObjectItemCaseSensitive(stop, "dTZOffset");
-        int64_t when;
+        int64_t when, planned;
         bool realtime = false;
+        if (!mgate_time(date, str_item(stop, "dTimeS"), tz, &planned)) {
+            continue;
+        }
         // Live data = a real-time departure time is present (dTimeR), even when on time.
         if (mgate_time(date, str_item(stop, "dTimeR"), tz, &when)) {
             realtime = true;
-        } else if (!mgate_time(date, str_item(stop, "dTimeS"), tz, &when)) {
-            continue;
+        } else {
+            when = planned;
         }
 
         const char *dest = str_item(j, "dirTxt");
@@ -360,7 +431,7 @@ int oebb_parse_mgate(const char *json, size_t len, oebb_dep_cb_t cb, void *ctx)
             const char *code = str_item(cJSON_GetArrayItem(remarks, rem_x->valueint), "code");
             quiet_zone |= code != NULL && strcmp(code, "HD") == 0;
         }
-        cb(ctx, product, dest_clean, when, realtime,
+        cb(ctx, product, dest_clean, when, realtime, (int)((when - planned) / 60),
            quiet_zone ? OEBB_VEHICLE_CITYJET_DOPPELSTOCK : OEBB_VEHICLE_CITYJET_DESIRO);
         count++;
     }

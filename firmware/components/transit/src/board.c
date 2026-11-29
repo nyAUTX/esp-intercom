@@ -34,10 +34,29 @@ board_dep_t *board_dir_add(board_dir_data_t *d, int64_t when, bool realtime, con
     copy_str(d->deps[pos].dest, sizeof(d->deps[pos].dest), dest);
     d->deps[pos].barrier_free = (int8_t)(barrier_free > 0 ? 1 : (barrier_free == 0 ? 0 : -1));
     d->deps[pos].vehicle = 0;
+    d->deps[pos].delay = 0;
     if (d->count < BOARD_MAX_DEPS) {
         d->count++;
     }
     return &d->deps[pos];
+}
+
+int board_dir_append_later(board_dir_data_t *d, const board_dir_data_t *extra, int64_t now)
+{
+    const int64_t after = d->count > 0 ? d->deps[d->count - 1].when + 60 : now;
+    int added = 0;
+    for (int i = 0; i < extra->count; i++) {
+        const board_dep_t *e = &extra->deps[i];
+        if (e->when > after) {
+            board_dep_t *dep = board_dir_add(d, e->when, e->realtime, e->line, e->dest, e->barrier_free);
+            if (dep) {
+                dep->vehicle = e->vehicle;
+                dep->delay = e->delay;
+                added++;
+            }
+        }
+    }
+    return added;
 }
 
 int board_next(const board_dir_data_t *d, int64_t now, int min_minutes,

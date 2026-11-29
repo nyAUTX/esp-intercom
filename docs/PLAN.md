@@ -279,7 +279,8 @@ firmware/
 │   ├── door_audio/          ext. I2S codec driver, door↔room audio bridge, PTT, later AEC (esp-sr)
 │   ├── audio/               onboard ES8311/ES7210: chime playback, mic capture
 │   ├── ui/                  LVGL screens + theme
-│   └── webcfg/ (later)      esp_http_server config page + OTA upload
+│   ├── ota/                 self-update from GitHub releases (CI: .github/workflows/firmware.yml), rollback
+│   └── webcfg/ (later)      esp_http_server config page
 └── test/                    host-side parser tests against captured JSON fixtures
 ```
 

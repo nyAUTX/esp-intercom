@@ -35,7 +35,9 @@ extern const lv_image_dsc_t img_cityjet_doppelstock;  // assets/cityjet_doppelst
 #define MAX_ROWS         8
 #define MANUAL_DIR_S     (30 * 60)  // a direction chosen by tapping is kept this long
 #define STALE_AFTER_S    300        // data older than this is greyed out
-#define OVERVIEW_CLOSE_S (30 * 60)  // long-press overview closes by itself after 30 minutes
+#define CLOCK_AFTER_MIN  45         // further away: clock time ("16:25") instead of minutes
+#define OVERVIEW_CLOSE_S (30 * 60)
+#define DELAY_SWAP_S     5          // overview: train icon and "+N" delay alternate this often  // long-press overview closes by itself after 30 minutes
 
 // --------------------------------------------------------------------------
 // Minute cell: number (or "*" when departing now), low-floor marker below it
@@ -49,6 +51,7 @@ typedef struct {
     lv_obj_t *rt;
     lv_obj_t *plane;  // airport train: aeroplane icon at the number's bottom-left
     const lv_font_t *font;
+    const lv_font_t *clock_font;  // smaller font for clock times ("16:25"), so they fit the cell
     int32_t h;        // cell height
     int32_t num_y;    // vertical offset of the number from centre
 } min_cell_t;
@@ -80,7 +83,8 @@ static int s_ov_dir;
 static int64_t s_ov_opened;
 static lv_obj_t *s_ov_item[BOARD_DETAIL_DEPS];
 static lv_obj_t *s_ov_line[BOARD_DETAIL_DEPS];
-static lv_obj_t *s_ov_train[BOARD_DETAIL_DEPS];  // train type image (ÖBB rows, if enabled)
+static lv_obj_t *s_ov_train[BOARD_DETAIL_DEPS];  // train type image (ÖBB rows)
+static lv_obj_t *s_ov_delay[BOARD_DETAIL_DEPS];  // "+N" minutes late, red (ÖBB rows)
 static lv_obj_t *s_ov_dest[BOARD_DETAIL_DEPS];
 static min_cell_t s_ov_cell[BOARD_DETAIL_DEPS];
 static lv_obj_t *s_ov_empty;
@@ -131,13 +135,14 @@ static lv_obj_t *text_label(lv_obj_t *parent, const lv_font_t *font, uint32_t co
 }
 
 static void min_cell_create(min_cell_t *c, lv_obj_t *parent, const lv_font_t *font,
-                            int32_t w, int32_t h, int32_t num_y)
+                            const lv_font_t *clock_font, int32_t w, int32_t h, int32_t num_y)
 {
     // Everything is positioned inside the fixed box (no floating/overflow), so the
     // real-time icon can never be clipped by a container edge.
     c->box = plain_container(parent);
     lv_obj_set_size(c->box, w, h);
     c->font = font;
+    c->clock_font = clock_font;
     c->h = h;
     c->num_y = num_y;
 
@@ -160,10 +165,22 @@ static void min_cell_set(min_cell_t *c, const board_dep_t *d, int64_t now, bool 
                          bool show_access)
 {
     const int mins = (int)((d->when - now) / 60);
-    const uint32_t color = muted ? COLOR_MUTED : COLOR_TEXT;
+    const uint32_t color = muted ? COLOR_MUTED : d->delay > 0 ? COLOR_ERROR : COLOR_TEXT;  // red = late
+    const bool clock = mins > CLOCK_AFTER_MIN;  // far away: departure time instead of countdown
+    const lv_font_t *font = clock ? c->clock_font : c->font;
     char text[12];  // fits any int
 
-    if (mins <= 0) {
+    if (lv_obj_get_style_text_font(c->num, 0) != font) {
+        lv_obj_set_style_text_font(c->num, font, 0);
+    }
+    if (clock) {
+        const time_t t = (time_t)d->when;
+        struct tm tm;
+        localtime_r(&t, &tm);
+        snprintf(text, sizeof(text), "%02d:%02d", tm.tm_hour, tm.tm_min);
+        lv_obj_set_style_transform_rotation(c->num, 0, 0);
+        lv_obj_set_style_translate_y(c->num, 0, 0);
+    } else if (mins <= 0) {
         // Departing now: an asterisk that alternates between two orientations (like WienMobil).
         strcpy(text, "*");
         lv_obj_set_style_transform_rotation(c->num, s_star_phase ? 300 : 0, 0);
@@ -179,9 +196,13 @@ static void min_cell_set(min_cell_t *c, const board_dep_t *d, int64_t now, bool 
     // Lay out from the text size: number right-aligned, marker centred under the digits
     // (just below the baseline), real-time icon at the number's top-left.
     lv_point_t sz;
-    lv_text_get_size(&sz, text, c->font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    const int32_t top = (c->h - sz.y) / 2 + c->num_y;
-    const int32_t baseline = top + sz.y - c->font->base_line;
+    lv_text_get_size(&sz, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    // Clock times sit on the same baseline as the minute numbers would.
+    const int32_t top = clock ? (c->h - lv_font_get_line_height(c->font)) / 2 + c->num_y +
+                                    (int32_t)(c->font->line_height - c->font->base_line) -
+                                    (int32_t)(font->line_height - font->base_line)
+                              : (c->h - sz.y) / 2 + c->num_y;
+    const int32_t baseline = top + sz.y - font->base_line;
 
     // gw = width of the "glyph slot" the marker is centred under; inset = gap to the right
     // edge. The asterisk gets a fixed slot as wide as the underline, centred over it, plus a
@@ -213,10 +234,14 @@ static void min_cell_set(min_cell_t *c, const board_dep_t *d, int64_t now, bool 
 
     if (d->realtime && !muted) {
         lv_obj_remove_flag(c->rt, LV_OBJ_FLAG_HIDDEN);
-        // Left of the number, but never past the cell's left edge (it would be clipped).
         const int32_t icon_w = 20;
-        const int32_t x = LV_MIN(inset + gw + 1, lv_obj_get_width(c->box) - icon_w);
-        lv_obj_align(c->rt, LV_ALIGN_TOP_RIGHT, -x, LV_MAX(0, top - 2));
+        // Left of the number or clock time, at its top - but never past the cell's left edge
+        // (it would be clipped).
+        const int32_t room = lv_obj_get_width(c->box) - icon_w;
+        const int32_t x = LV_MIN(inset + gw + 1, room);
+        // No room beside the text (clock time in a narrow home-screen cell): a bit higher, so
+        // the icon doesn't cover the first digit.
+        lv_obj_align(c->rt, LV_ALIGN_TOP_RIGHT, -x, LV_MAX(0, top - (inset + gw + 1 > room ? 12 : 2)));
     } else {
         lv_obj_add_flag(c->rt, LV_OBJ_FLAG_HIDDEN);
     }
@@ -301,14 +326,25 @@ static void overview_update(int64_t now, bool have_time)
         }
         if (s_ov_train[k]) {
             // Ruhezone -> double-deck Cityjet, otherwise Cityjet Desiro ML (see oebb_parse_mgate).
-            if (deps[k]->vehicle == OEBB_VEHICLE_CITYJET_DOPPELSTOCK) {
-                lv_image_set_src(s_ov_train[k], &img_cityjet_doppelstock);
-                lv_obj_remove_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
-            } else if (deps[k]->vehicle == OEBB_VEHICLE_CITYJET_DESIRO) {
-                lv_image_set_src(s_ov_train[k], &img_cityjet_desiro);
+            const lv_image_dsc_t *icon = !ui_train_icons_enabled() ? NULL
+                                         : deps[k]->vehicle == OEBB_VEHICLE_CITYJET_DOPPELSTOCK ? &img_cityjet_doppelstock
+                                         : deps[k]->vehicle == OEBB_VEHICLE_CITYJET_DESIRO      ? &img_cityjet_desiro
+                                                                                                 : NULL;
+            // Late trains: "+N" in red - alternating with the icon every DELAY_SWAP_S seconds,
+            // or all the time when there is no icon.
+            const bool late = deps[k]->delay > 0;
+            const bool show_delay = late && (icon == NULL || (mono_s() / DELAY_SWAP_S) % 2 == 1);
+            if (icon && !show_delay) {
+                lv_image_set_src(s_ov_train[k], icon);
                 lv_obj_remove_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
             } else {
-                lv_obj_add_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);  // not reported (stboard fallback)
+                lv_obj_add_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
+            }
+            if (show_delay) {
+                lv_label_set_text_fmt(s_ov_delay[k], "+%d", deps[k]->delay);
+                lv_obj_remove_flag(s_ov_delay[k], LV_OBJ_FLAG_HIDDEN);
+            } else {
+                lv_obj_add_flag(s_ov_delay[k], LV_OBJ_FLAG_HIDDEN);
             }
         }
         lv_label_set_text(s_ov_dest[k], deps[k]->dest);
@@ -379,6 +415,7 @@ static void overview_open(size_t i)
         // rows are a single line, already shown in the header badge.
         s_ov_line[k] = NULL;
         s_ov_train[k] = NULL;
+        s_ov_delay[k] = NULL;
         if (cfg->src == TRANSIT_SRC_OEBB) {
             lv_obj_t *lb = plain_container(item);
             lv_obj_set_size(lb, 100, 46);
@@ -393,15 +430,21 @@ static void overview_open(size_t i)
         lv_obj_set_flex_grow(s_ov_dest[k], 1);
         lv_label_set_long_mode(s_ov_dest[k], LV_LABEL_LONG_MODE_DOTS);
 
-        min_cell_create(&s_ov_cell[k], item, g_ui_font.label, 96, 62, -3);
+        // Clock times in the same font as the minutes; wide enough for "17:51" plus the live icon.
+        min_cell_create(&s_ov_cell[k], item, g_ui_font.label, g_ui_font.label, 116, 62, -3);
 
-        if (cfg->src == TRANSIT_SRC_OEBB && ui_train_icons_enabled()) {
-            // Train type at the far right, after the minutes (fixed-width slot, right-aligned).
+        if (cfg->src == TRANSIT_SRC_OEBB) {
+            // Far right, after the minutes: train type icon and/or delay (fixed-width slot,
+            // right-aligned). Narrower when the icons are switched off: only "+N" goes there.
             lv_obj_t *slot = plain_container(item);
-            lv_obj_set_size(slot, LV_MAX(img_cityjet_doppelstock.header.w, img_cityjet_desiro.header.w), 46);
+            const int32_t icon_w = LV_MAX(img_cityjet_doppelstock.header.w, img_cityjet_desiro.header.w);
+            lv_obj_set_size(slot, ui_train_icons_enabled() ? icon_w : 72, 46);
             s_ov_train[k] = lv_image_create(slot);
             lv_obj_align(s_ov_train[k], LV_ALIGN_RIGHT_MID, 0, 0);
             lv_obj_add_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
+            s_ov_delay[k] = text_label(slot, g_ui_font.label, COLOR_ERROR, "");
+            lv_obj_align(s_ov_delay[k], LV_ALIGN_RIGHT_MID, 0, 0);
+            lv_obj_add_flag(s_ov_delay[k], LV_OBJ_FLAG_HIDDEN);
         }
     }
 
@@ -476,7 +519,7 @@ static void build_row(lv_obj_t *parent, size_t i)
     for (int k = 0; k < BOARD_SHOW_DEPS; k++) {
         // Fixed-width cell, number right-aligned in it: keeps the three times evenly spaced and
         // leaves room for the live / aeroplane icons left of two-digit numbers.
-        min_cell_create(&r->cell[k], r->row, g_ui_font.minutes, 80, 110, -4);
+        min_cell_create(&r->cell[k], r->row, g_ui_font.minutes, g_ui_font.small, 80, 110, -4);
     }
 
     r->empty = text_label(r->row, g_ui_font.small, COLOR_MUTED, "keine Abfahrten");

@@ -18,12 +18,14 @@
 #include "nvs.h"
 #include "ambient.h"
 #include "ha_mqtt.h"
+#include "ota.h"
 
 static lv_obj_t *s_scr;           // main settings page
 static lv_obj_t *s_conn;          // "Verbindungen" page
 static lv_obj_t *s_home;
 static lv_obj_t *s_conn_summary;  // main page: one-line Wi-Fi / Home Assistant state
 static lv_obj_t *s_info;          // info popup (top layer), NULL when closed
+static lv_obj_t *s_ota_label;     // info popup: firmware version and update state
 static lv_obj_t *s_wifi_status;
 static lv_obj_t *s_scan_btn;
 static lv_obj_t *s_scan_info;
@@ -501,9 +503,12 @@ static void refresh_status(void)
     }
 }
 
+static void ota_refresh(void);
+
 static void timer_cb(lv_timer_t *t)
 {
     refresh_status();
+    ota_refresh();
 }
 
 // --------------------------------------------------------------------------
@@ -753,12 +758,41 @@ static void info_close(void)
     if (s_info) {
         lv_obj_delete_async(s_info);  // may run inside an event of the popup itself
         s_info = NULL;
+        s_ota_label = NULL;
     }
 }
 
 static void on_info_close(lv_event_t *e)
 {
     info_close();
+}
+
+// Firmware line of the info popup (refreshed by the settings timer while it is open).
+static void ota_refresh(void)
+{
+    if (s_ota_label == NULL) {
+        return;
+    }
+    const ota_status_t st = ota_get_status();
+    char state[96];
+    switch (st.state) {
+    case OTA_STATE_CHECKING:    snprintf(state, sizeof(state), "suche Update …"); break;
+    case OTA_STATE_UP_TO_DATE:  snprintf(state, sizeof(state), "aktuell"); break;
+    case OTA_STATE_AVAILABLE:   snprintf(state, sizeof(state), "%s verfügbar", st.latest); break;
+    case OTA_STATE_DOWNLOADING: snprintf(state, sizeof(state), "lade %s: %d %%", st.latest, st.progress); break;
+    case OTA_STATE_FAILED:      snprintf(state, sizeof(state), "Update-Prüfung fehlgeschlagen"); break;
+    default:                    snprintf(state, sizeof(state), "noch nicht geprüft"); break;
+    }
+    char text[160];
+    snprintf(text, sizeof(text), "Firmware %s · %s", ota_running_version(), state);
+    if (strcmp(lv_label_get_text(s_ota_label), text) != 0) {
+        lv_label_set_text(s_ota_label, text);
+    }
+}
+
+static void on_ota_clicked(lv_event_t *e)
+{
+    ota_check_now(true);  // installs a newer release, also over a development build
 }
 
 static void on_info_clicked(lv_event_t *e)
@@ -787,8 +821,14 @@ static void on_info_clicked(lv_event_t *e)
                           "Schrift: Montserrat (SIL OFL 1.1).");
     lv_obj_set_width(txt, lv_pct(100));
     lv_label_set_long_mode(txt, LV_LABEL_LONG_MODE_WRAP);
+    s_ota_label = label(panel, g_ui_font.small, COLOR_MUTED, "");
+    lv_obj_set_width(s_ota_label, lv_pct(100));
+    lv_label_set_long_mode(s_ota_label, LV_LABEL_LONG_MODE_WRAP);
+    ota_refresh();
     lv_obj_t *row = plain_row(panel);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 16, 0);
+    button(row, "Update", COLOR_ROW_PRESS, on_ota_clicked);
     button(row, "Schließen", COLOR_ACCENT, on_info_close);
 }
 

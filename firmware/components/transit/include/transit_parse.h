@@ -19,6 +19,21 @@ typedef void (*wl_dep_cb_t)(void *ctx, int rbl, const char *line, const char *to
  */
 int wl_parse_monitor(const char *json, size_t len, wl_dep_cb_t cb, void *ctx);
 
+/**
+ * Called once per departure in a Wiener Linien timetable (EFA departure monitor) response.
+ * dir: 'H' or 'R' - the line's two directions in the timetable (outbound / return), the same
+ * for every destination of that direction (also short-turns). dest without the "Wien " prefix.
+ */
+typedef void (*wl_efa_dep_cb_t)(void *ctx, const char *line, char dir, const char *dest, int64_t when,
+                                bool realtime);
+
+/**
+ * Parse a Wiener Linien EFA XML_DM_REQUEST response (outputFormat=JSON, ogd_routing).
+ * Times are Vienna local (dateTime, or realDateTime when present = live) converted to UTC.
+ * Returns the number of departures reported, or -1 on a malformed response.
+ */
+int wl_parse_efa_dm(const char *json, size_t len, wl_efa_dep_cb_t cb, void *ctx);
+
 /** Train type, derived from the remarks of an ÖBB journey (mgate only). */
 typedef enum {
     OEBB_VEHICLE_UNKNOWN = 0,         // not reported (stboard.exe)
@@ -26,9 +41,13 @@ typedef enum {
     OEBB_VEHICLE_CITYJET_DOPPELSTOCK, // quiet zone ("Ruhezone"): double-deck Cityjet
 } oebb_vehicle_t;
 
-/** Called once per ÖBB departure (cancelled ones skipped). vehicle: oebb_vehicle_t. */
+/**
+ * Called once per ÖBB departure (cancelled ones skipped). when = real-time departure if known,
+ * delay_min = real-time minus planned in whole minutes (0 = on time or no real-time data,
+ * negative = early). vehicle: oebb_vehicle_t.
+ */
 typedef void (*oebb_dep_cb_t)(void *ctx, const char *product, const char *destination,
-                              int64_t when, bool realtime, int vehicle);
+                              int64_t when, bool realtime, int delay_min, int vehicle);
 
 /**
  * Parse an ÖBB stboard.exe "tickerDataOnly" response ("journeysObj = {...}",

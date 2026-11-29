@@ -1,0 +1,73 @@
+# Firmware CI/CD.
+#   push / pull request: host tests + firmware build
+#   tag vX.Y.Z:          also a GitHub release with the firmware; the boards install it on
+#                        their own (components/ota, checks hourly)
+#
+# Release:  git tag v0.2.0 && git push origin v0.2.0
+name: firmware
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write  # create releases
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # git describe -> firmware version of non-release builds
+
+      - name: Release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          if ! echo "$GITHUB_REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Release tags must look like v1.2.3 (got $GITHUB_REF_NAME)"
+            exit 1
+          fi
+          echo "FW_VERSION=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+
+      - name: Host tests
+        working-directory: firmware
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          command -v gcc >/dev/null || (apt-get update -qq && apt-get install -y -qq gcc libc6-dev)
+          sh test/run_tests.sh
+
+      - name: Build
+        working-directory: firmware
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py build
+          # One image for a first flash over USB (bootloader + partitions + app):
+          #   esptool.py --chip esp32p4 write_flash 0x0 esp_intercom_full.bin
+          idf.py merge-bin -o esp_intercom_full.bin
+          grep -o '"project_version": "[^"]*"' build/project_description.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: |
+            firmware/build/esp_intercom.bin
+            firmware/build/esp_intercom_full.bin
+            firmware/build/esp_intercom.elf
+
+      - name: GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          # esp_intercom.bin is what the boards download (name is fixed in components/ota).
+          files: |
+            firmware/build/esp_intercom.bin
+            firmware/build/esp_intercom_full.bin

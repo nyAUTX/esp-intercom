@@ -13,6 +13,7 @@ ESP-IDF v5.5 project for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5. See [../docs/
 | `components/ui/` | LVGL screens: clock, departure board, door/bell and Home Assistant buttons, settings |
 | `components/ambient/` | VEML7700 light sensor driver and brightness curve |
 | `components/ha_mqtt/` | MQTT client with Home Assistant discovery |
+| `components/ota/` | Self-update from the latest GitHub release, with rollback |
 | `test/` | Host-side parser/model tests with captured API fixtures |
 
 ## Build and flash (PowerShell)
@@ -49,6 +50,31 @@ The default build targets **rev3.x** silicon (the Waveshare default). If the boo
 idf.py -DP4_SILICON=rev1_3 -B build-rev1_3 build
 ```
 
+## Releases and automatic updates
+
+`.github/workflows/firmware.yml` runs the host tests and builds the firmware on every push. A tag `vX.Y.Z` also creates a GitHub release with two files:
+
+- `esp_intercom.bin`: the app, downloaded by the boards.
+- `esp_intercom_full.bin`: bootloader, partition table and app, for flashing a new board over USB with `esptool.py --chip esp32p4 write_flash 0x0 esp_intercom_full.bin`.
+
+Create a release by pushing a tag:
+
+```powershell
+git tag v0.2.0
+```
+
+```powershell
+git push origin v0.2.0
+```
+
+The board checks `api.github.com/repos/nyAUTX/esp-intercom/releases/latest` one minute after it gets online, then every hour. If the release tag is newer than the running version, it downloads `esp_intercom.bin` into the other OTA slot and restarts.
+
+- **Image check:** the image must have the project name `esp_intercom`, and its version must equal the release tag. Anything else is rejected.
+- **Rollback:** the bootloader starts a new image once. The image stays only after it has reached GitHub over the network, which proves Wi-Fi and TLS still work. If it crashes first, or isn't online after 15 minutes, the board goes back to the previous firmware.
+- **Development builds:** a build flashed over USB gets its version from `git describe` (e.g. `v0.2.0-3-gabc1234-dirty`). Such builds are never replaced automatically, so a release doesn't overwrite a build you're testing. In **Settings → Info**, the firmware line shows the state, and **Update** installs the latest release anyway (unless it is older than the build's base tag). To get a board onto the release track, flash a release or tap **Update** once.
+
+To change the repository or check interval, go to **esp-intercom** in menuconfig, or switch updates off there. The rollback setting lives in the bootloader, which an OTA update can't change. A board flashed before this feature therefore needs one USB flash of a current build.
+
 ## Host tests
 
 The parsers and board model are plain C. They run on the PC against real API responses in `test/fixtures/`, using Cygwin gcc and the cJSON source that ships with ESP-IDF:
@@ -67,8 +93,10 @@ Configured in `components/transit/src/board_config.c`:
 - Row text: Wiener Linien rows show the next train's destination (also when it ends before the terminus, e.g. Aspernstraße). The S-Bahn shows "Meidling" / "Floridsdorf"; airport trains (S7, REX 7) get an aeroplane icon.
 - Under each time: line = accessible vehicle, dot = not (`foldingRamp` for U-Bahn, `barrierFree` otherwise). Not shown for tram O or ÖBB. Green icon = live time; `*` (alternating) = departing now.
 - Holding a row opens an overview of the next 12 departures with destination (S-Bahn/REX also with the line), including ones under 5 min (grey). It updates live and closes on a tap or after 30 minutes.
-- In the S-Bahn overview a train icon shows the type: double-deck Cityjet if the ÖBB remarks list a "Ruhezone" (code `HD`), otherwise Cityjet Desiro ML. Can be switched off in Settings → "Zugtyp-Symbole". Images: `components/ui/assets/cityjet_*.png`, converted with `tools/png_to_lvgl.py`.
+- In the S-Bahn overview a train icon shows the type: double-deck Cityjet if the ÖBB remarks list a "Ruhezone" (code `HD`), otherwise Cityjet Desiro ML. Can be switched off in Settings → "Zugtyp-Symbole". Late ÖBB trains (real-time later than planned) show their time in red; in the overview the icon alternates every 5 s with the delay ("+4", red), or shows only the delay when icons are off. Images: `components/ui/assets/cityjet_*.png`, converted with `tools/png_to_lvgl.py`.
 - On the home screen, departures less than 5 minutes away are hidden.
+- Departures more than 45 minutes away show their clock time ("16:25") instead of the minutes (smaller font; live times keep the live icon, above the time).
+- U1/U2/O overview: after the live departures from the realtime monitor (~70 minutes), scheduled times from the Wiener Linien timetable (open data routing service, EFA `XML_DM_REQUEST`, stop 60201040, U-Bahn + tram, one request every 10 minutes starting 50 minutes ahead) fill the list up to 12. Directions come from the timetable's H/R flag (`wl_tt_dir` in `board_config.c`). Scheduled times have no live icon and no accessibility marker.
 - Hold the clock/date line to open the settings: brightness, train icons, "Verbindungen" (Wi-Fi, Home Assistant), info.
 - Data: Wiener Linien in **one** request for all rows and both directions every 15 s; ÖBB one request per direction (2) every 40 s. Switching direction never triggers a request.
 - ÖBB source: HAFAS `mgate` (JSON). A departure with a real-time time (`dTimeR`) is live (green icon), also when on time; without `dTimeR` it is timetable-only. Needs the client ID of ÖBB's web timetable (menuconfig → Departures (ÖBB)). If mgate fails, `stboard.exe` is used automatically (no key, but it only marks delayed trains as live).

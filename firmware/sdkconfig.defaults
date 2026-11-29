@@ -9,6 +9,8 @@ CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
 CONFIG_BOOTLOADER_LOG_LEVEL=2
+# OTA updates (components/ota): boot a new image once, keep it only after it confirms itself
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
 # Memory / performance
 CONFIG_SPIRAM=y

@@ -33,6 +33,12 @@ static void *cjson_psram_malloc(size_t size)
 #define WL_PERIOD_S         15
 #define OEBB_PERIOD_S       40
 #define RETRY_PERIOD_S      15
+// WL timetable (EFA) to fill the long-press overview beyond the ~70 minutes the realtime
+// monitor covers: one request (U-Bahn + tram, 100 departures = ~90 minutes) every 10 minutes,
+// starting 50 minutes ahead.
+#define SCHED_PERIOD_S      600
+#define SCHED_RETRY_S       120
+#define SCHED_AHEAD_S       (50 * 60)
 #define HTTP_MAX_BODY       (256 * 1024)
 #define URL_MAX             512
 
@@ -46,6 +52,9 @@ static void *cjson_psram_malloc(size_t size)
                        "\"formatted\":false,\"svcReqL\":[{\"meth\":\"StationBoard\",\"req\":{"            \
                        "\"type\":\"DEP\",\"stbLoc\":{\"lid\":\"A=1@L=%s@\"},"                              \
                        "\"dirLoc\":{\"lid\":\"A=1@L=%s@\"},\"maxJny\":20}}]}"
+#define WL_TT_URL_FMT "https://www.wienerlinien.at/ogd_routing/XML_DM_REQUEST?outputFormat=JSON"   \
+                      "&type_dm=stopID&name_dm=%s&mode=direct&limit=100&useRealtime=1"              \
+                      "&itdDate=%s&itdTime=%s&includedMeans=checkbox&inclMOT_2=on&inclMOT_4=on"
 // ÖBB fallback: classic stboard.exe (no key; only reports deviations as real-time).
 #define OEBB_URL_FMT  "https://fahrplan.oebb.at/bin/stboard.exe/dn?L=vs_scotty.vs_liveticker" \
                       "&evaId=%s&dirInput=%s&boardType=dep&start=yes&showJourneys=20"        \
@@ -59,6 +68,8 @@ static transit_status_t s_status;
 
 // Scratch data owned by the fetch task.
 static board_row_data_t *s_tmp;
+// Scheduled departures per WL row (fetch task only), appended behind the live ones.
+static board_row_data_t *s_sched;
 
 typedef struct {
     char  *data;
@@ -190,6 +201,14 @@ static bool fetch_wl(void)
         ESP_LOGW(TAG, "WL: malformed response");
         return false;
     }
+    // Timetable departures after the last live one of each direction (overview only).
+    for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
+        for (int d = 0; d < BOARD_DIRS; d++) {
+            if (g_board_rows[r].src == TRANSIT_SRC_WL && g_board_rows[r].dir[d].wl_tt_dir) {
+                board_dir_append_later(&s_tmp[r].dir[d], &s_sched[r].dir[d], time(NULL));
+            }
+        }
+    }
 
     xSemaphoreTake(s_lock, portMAX_DELAY);
     for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
@@ -218,7 +237,7 @@ static int s_oebb_count;     // departures in the last update (all products), fo
 static int s_oebb_realtime;  // ... of which with live data
 
 static void oebb_on_dep(void *ctx, const char *product, const char *dest, int64_t when, bool realtime,
-                        int vehicle)
+                        int delay_min, int vehicle)
 {
     const oebb_ctx_t *c = ctx;
     s_oebb_count++;
@@ -235,6 +254,7 @@ static void oebb_on_dep(void *ctx, const char *product, const char *dest, int64_
                 board_dep_t *dep = board_dir_add(&s_tmp[r].dir[d], when, realtime, line, dest, -1);
                 if (dep) {
                     dep->vehicle = (uint8_t)vehicle;  // shown in the long-press overview
+                    dep->delay = (int16_t)(delay_min > 0 ? delay_min : 0);  // early counts as on time
                 }
             }
         }
@@ -331,6 +351,48 @@ static bool fetch_oebb(void)
 }
 
 // --------------------------------------------------------------------------
+// WL timetable (EFA departure monitor)
+// --------------------------------------------------------------------------
+
+static void tt_on_dep(void *ctx, const char *line, char dir, const char *dest, int64_t when, bool realtime)
+{
+    for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
+        const board_row_cfg_t *cfg = &g_board_rows[r];
+        if (cfg->src != TRANSIT_SRC_WL || strcmp(cfg->line_match, line) != 0) {
+            continue;
+        }
+        for (int d = 0; d < BOARD_DIRS; d++) {
+            if (cfg->dir[d].wl_tt_dir == dir) {
+                board_dir_add(&s_sched[r].dir[d], when, realtime, line, dest, -1);
+            }
+        }
+    }
+}
+
+static bool fetch_timetable(void)
+{
+    const time_t start = time(NULL) + SCHED_AHEAD_S;
+    struct tm tm;
+    localtime_r(&start, &tm);  // EFA wants Vienna local time (TZ is set at start-up)
+    char date[12], hm[8], url[URL_MAX];
+    strftime(date, sizeof(date), "%Y%m%d", &tm);
+    strftime(hm, sizeof(hm), "%H%M", &tm);
+    snprintf(url, sizeof(url), WL_TT_URL_FMT, g_board_wl_stop, date, hm);
+
+    if (!http_get(url, &s_body)) {
+        return false;
+    }
+    memset(s_sched, 0, sizeof(*s_sched) * MAX_ROWS);
+    const int n = wl_parse_efa_dm(s_body.data, s_body.len, tt_on_dep, NULL);
+    if (n < 0) {
+        ESP_LOGW(TAG, "WL timetable: malformed response");
+        return false;
+    }
+    ESP_LOGI(TAG, "WL timetable: %d departures from %s", n, hm);
+    return true;
+}
+
+// --------------------------------------------------------------------------
 // Task
 // --------------------------------------------------------------------------
 
@@ -345,6 +407,7 @@ static void transit_task(void *arg)
 {
     int64_t next_wl = 0;
     int64_t next_oebb = 0;
+    int64_t next_tt = 0;
     for (;;) {
         if (net_get_status().state != NET_STATE_CONNECTED || !net_time_synced()) {
             vTaskDelay(pdMS_TO_TICKS(1000));
@@ -361,6 +424,9 @@ static void transit_task(void *arg)
             set_error(&s_status.oebb_error, !ok);
             next_oebb = now + (ok ? OEBB_PERIOD_S : RETRY_PERIOD_S);
         }
+        if (now >= next_tt) {
+            next_tt = now + (fetch_timetable() ? SCHED_PERIOD_S : SCHED_RETRY_S);
+        }
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }
@@ -375,7 +441,8 @@ esp_err_t transit_start(void)
     }
     s_rows = heap_caps_calloc(MAX_ROWS, sizeof(*s_rows), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_tmp = heap_caps_calloc(MAX_ROWS, sizeof(*s_tmp), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (s_rows == NULL || s_tmp == NULL) {
+    s_sched = heap_caps_calloc(MAX_ROWS, sizeof(*s_sched), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (s_rows == NULL || s_tmp == NULL || s_sched == NULL) {
         return ESP_ERR_NO_MEM;
     }
     s_lock = xSemaphoreCreateMutex();

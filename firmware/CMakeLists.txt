@@ -7,5 +7,11 @@ if(NOT DEFINED P4_SILICON)
 endif()
 set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.defaults.${P4_SILICON}")
 
+# Firmware version: the release tag in CI (FW_VERSION=v1.2.3), otherwise `git describe`.
+# The OTA updater compares it with the latest GitHub release.
+if(DEFINED ENV{FW_VERSION} AND NOT "$ENV{FW_VERSION}" STREQUAL "")
+    set(PROJECT_VER "$ENV{FW_VERSION}")
+endif()
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(esp_intercom)

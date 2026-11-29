@@ -8,6 +8,7 @@
 #include "vienna_time.h"
 #include "ambient_calc.h"
 #include "mdi_icons.h"
+#include "ota.h"
 
 static int g_failures;
 static int g_checks;
@@ -77,6 +78,33 @@ static void test_time(void)
 }
 
 // --- board model ------------------------------------------------------------
+
+static void test_board_merge(void)
+{
+    // Timetable departures are only appended after the last live one (+60 s), no duplicates.
+    const int64_t now = 1795000000;
+    board_dir_data_t live, sched;
+    board_dir_clear(&live);
+    board_dir_clear(&sched);
+    for (int m = 6; m <= 60; m += 9) {  // live: 6, 15, ..., 60 min
+        board_dir_add(&live, now + m * 60, true, "O", "Raxstraße", 0);
+    }
+    for (int m = 50; m <= 120; m += 10) {  // timetable: 50 ... 120 min (50, 60 overlap)
+        board_dir_add(&sched, now + m * 60 + 20, false, "O", "Raxstraße", -1);
+    }
+    const int added = board_dir_append_later(&live, &sched, now);
+    CHECK(added == 6);                      // 70, 80, ..., 120
+    CHECK(live.count == 7 + 6);
+    CHECK(live.deps[7].realtime == false);  // first timetable entry follows the last live one
+    CHECK_EQ_I64(live.deps[7].when, now + 70 * 60 + 20);
+    for (int i = 1; i < live.count; i++) {
+        CHECK(live.deps[i].when > live.deps[i - 1].when);
+    }
+
+    // No live data (e.g. at night): timetable from now on.
+    board_dir_clear(&live);
+    CHECK(board_dir_append_later(&live, &sched, now + 55 * 60) == 7);  // 60 ... 120
+}
 
 static void test_board(void)
 {
@@ -247,8 +275,9 @@ typedef struct {
 } oebb_collect_t;
 
 static void oebb_collect(void *ctx, const char *product, const char *dest, int64_t when, bool realtime,
-                         int vehicle)
+                         int delay_min, int vehicle)
 {
+    CHECK(realtime || delay_min == 0);
     CHECK(vehicle == OEBB_VEHICLE_UNKNOWN);  // stboard has no remarks
     oebb_collect_t *c = ctx;
     if (strncmp(product, "S ", 2) == 0) {
@@ -322,15 +351,18 @@ static void test_oebb(const char *fixtures)
 typedef struct {
     int total, sbahn, rex, other, realtime;
     int doppelstock, desiro;
+    int delayed, max_delay;
     int64_t first;
     char first_line[16];
     char first_dest[96];
 } mgate_collect_t;
 
 static void mgate_collect(void *ctx, const char *product, const char *dest, int64_t when, bool realtime,
-                          int vehicle)
+                          int delay_min, int vehicle)
 {
     mgate_collect_t *c = ctx;
+    c->delayed += delay_min > 0;
+    c->max_delay = delay_min > c->max_delay ? delay_min : c->max_delay;
     c->doppelstock += vehicle == OEBB_VEHICLE_CITYJET_DOPPELSTOCK;
     c->desiro += vehicle == OEBB_VEHICLE_CITYJET_DESIRO;
     if (c->total == 0) {
@@ -364,6 +396,8 @@ static void test_oebb_mgate(const char *fixtures)
     // Train type from the remarks: "HD" Ruhezone = double-deck Cityjet, else Desiro ML.
     printf("  OEBB mgate north: %d double-deck Cityjet, %d Cityjet Desiro ML\n", c.doppelstock, c.desiro);
     CHECK(c.doppelstock == 2 && c.desiro == 18);
+    printf("  OEBB mgate north: %d delayed (max +%d min)\n", c.delayed, c.max_delay);
+    CHECK(c.delayed == 0 && c.max_delay == 0);  // captured on a punctual morning
     CHECK(strcmp(c.first_line, "S 1") == 0);
     CHECK(strcmp(c.first_dest, "Wien Floridsdorf") == 0);
     CHECK_EQ_I64(c.first, vt_utc_from_civil(2026, 11, 29, 9, 44, 0));  // 10:44 CET
@@ -387,12 +421,15 @@ static void test_oebb_mgate(const char *fixtures)
         "{\"date\":\"20261129\",\"dirTxt\":\"Wolfsthal\",\"prodX\":1,"
         "\"stbStop\":{\"dTimeS\":\"01003000\",\"dTZOffset\":60}},"
         "{\"date\":\"20261129\",\"dirTxt\":\"X\",\"prodX\":0,"
-        "\"stbStop\":{\"dTimeS\":\"235900\",\"dCncl\":true}}"
+        "\"stbStop\":{\"dTimeS\":\"235900\",\"dCncl\":true}},"
+        "{\"date\":\"20261129\",\"dirTxt\":\"Laa/Thaya\",\"prodX\":1,"
+        "\"stbStop\":{\"dTimeS\":\"235500\",\"dTimeR\":\"01000400\",\"dTZOffset\":60}}"
         "]}}]}";
     memset(&c, 0, sizeof(c));
     n = oebb_parse_mgate(synthetic, strlen(synthetic), mgate_collect, &c);
-    CHECK(n == 2);                       // cancelled train skipped
-    CHECK(c.realtime == 1);              // dTimeR present = live, even when on time
+    CHECK(n == 3);                       // cancelled train skipped
+    CHECK(c.realtime == 2);              // dTimeR present = live, even when on time
+    CHECK(c.delayed == 1 && c.max_delay == 9);  // 23:55 -> 00:04 next day = +9 min
     CHECK(strcmp(c.first_line, "S 7") == 0 && strcmp(c.first_dest, "Flughafen Wien") == 0);
     CHECK_EQ_I64(c.first, vt_utc_from_civil(2026, 11, 29, 22, 58, 0));
 
@@ -458,14 +495,93 @@ static void test_mdi(void)
     CHECK(mdi_codepoint(NULL) == 0);
 }
 
+typedef struct {
+    int u1h, u1r, u2h, u2r, oh, or_, other, realtime;
+    int64_t first;
+    char first_dest[48];
+} efa_collect_t;
+
+static void efa_collect(void *ctx, const char *line, char dir, const char *dest, int64_t when, bool realtime)
+{
+    efa_collect_t *c = ctx;
+    if (c->first == 0) {
+        c->first = when;
+        snprintf(c->first_dest, sizeof(c->first_dest), "%s", dest);
+    }
+    c->realtime += realtime;
+    if (strcmp(line, "U1") == 0) {
+        dir == 'H' ? c->u1h++ : c->u1r++;
+    } else if (strcmp(line, "U2") == 0) {
+        dir == 'H' ? c->u2h++ : c->u2r++;
+    } else if (strcmp(line, "O") == 0) {
+        dir == 'H' ? c->oh++ : c->or_++;
+    } else {
+        c->other++;
+    }
+    CHECK(strncmp(dest, "Wien ", 5) != 0);  // prefix stripped
+}
+
+static void test_wl_efa(const char *fixtures)
+{
+    size_t len;
+    char *json = read_file(fixtures, "wl_efa_praterstern.json", &len);
+    efa_collect_t c;
+    memset(&c, 0, sizeof(c));
+    const int n = wl_parse_efa_dm(json, len, efa_collect, &c);
+    printf("  WL timetable: %d departures (U1 %d/%d, U2 %d/%d, O %d/%d H/R, %d other), first to %s\n", n, c.u1h,
+           c.u1r, c.u2h, c.u2r, c.oh, c.or_, c.other, c.first_dest);
+    CHECK(n == 100);
+    CHECK(c.u2h == 19 && c.u2r == 18 && c.u1h == 18 && c.u1r == 18 && c.oh == 9 && c.or_ == 9);
+    CHECK(c.other == 9);  // tram 5
+    CHECK_EQ_I64(c.first, vt_utc_from_civil(2026, 11, 29, 16, 0, 0));  // 17:00 CET
+    free(json);
+
+    // Single departure as an object, error response.
+    const char *one = "{\"dm\":{},\"departureList\":{\"dateTime\":{\"year\":\"2026\",\"month\":\"7\","
+                      "\"day\":\"1\",\"hour\":\"8\",\"minute\":\"5\"},\"realDateTime\":{\"year\":\"2026\","
+                      "\"month\":\"7\",\"day\":\"1\",\"hour\":\"8\",\"minute\":\"7\"},\"servingLine\":{"
+                      "\"number\":\"O\",\"direction\":\"Wien Raxstra\u00dfe\",\"liErgRiProj\":{\"direction\":\"R\"}}}}";
+    memset(&c, 0, sizeof(c));
+    CHECK(wl_parse_efa_dm(one, strlen(one), efa_collect, &c) == 1);
+    CHECK(c.or_ == 1 && c.realtime == 1);
+    CHECK_EQ_I64(c.first, vt_utc_from_civil(2026, 7, 1, 6, 7, 0));  // 08:07 CEST, realDateTime wins
+    CHECK(wl_parse_efa_dm("{\"x\":1}", 7, efa_collect, &c) == -1);
+}
+
+static void test_ota_version(void)
+{
+    int v[3];
+    CHECK(ota_parse_release("v1.2.3", v) && v[0] == 1 && v[1] == 2 && v[2] == 3);
+    CHECK(ota_parse_release("0.10.0", v) && v[1] == 10);
+    CHECK(!ota_parse_release("v1.2.3-4-gabc1234-dirty", v));
+    CHECK(!ota_parse_release("b86e4d6-dirty", v));
+    CHECK(!ota_parse_release("v1.2", v));
+    CHECK(ota_parse_prefix("v1.2.3-4-gabc1234-dirty", v) && v[2] == 3);
+
+    // Release builds: newer only (numeric, not string order).
+    CHECK(ota_should_update("v0.9.0", "v0.10.0", false));
+    CHECK(!ota_should_update("v0.10.0", "v0.9.0", false));
+    CHECK(!ota_should_update("v1.0.0", "v1.0.0", true));
+    CHECK(!ota_should_update("v1.0.0", "latest", false));
+    // Development builds: never automatically; by hand unless older than the base tag.
+    CHECK(!ota_should_update("v1.0.0-2-gabc1234", "v1.1.0", false));
+    CHECK(ota_should_update("v1.0.0-2-gabc1234", "v1.1.0", true));
+    CHECK(ota_should_update("v1.0.0-2-gabc1234", "v1.0.0", true));
+    CHECK(!ota_should_update("v1.0.0-2-gabc1234", "v0.9.0", true));
+    CHECK(ota_should_update("b86e4d6-dirty", "v0.1.0", true));
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "test/fixtures";
     test_time();
     test_board();
+    test_board_merge();
+    test_ota_version();
     test_wl(fixtures);
     test_oebb(fixtures);
     test_oebb_mgate(fixtures);
+    test_wl_efa(fixtures);
     test_ambient();
     test_mdi();
     printf("%d checks, %d failures\n", g_checks, g_failures);
