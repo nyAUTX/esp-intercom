@@ -23,7 +23,7 @@ menu "Departures (ÖBB)"
         help
             For testing only. In every ÖBB direction the 2nd departure is shown as
             cancelled and the 3rd as 4 minutes late, whatever ÖBB reports. The O tram
-            towards Bruno-Marek-Allee has no departures in the next 46 minutes (tap the
-            O row: "Nächste Abfahrt: ..."). The log says "MOCK" on every ÖBB update.
+            towards Bruno-Marek-Allee has a single departure, 60 minutes after the first
+            update (tap the O row: "Nächste Abfahrt", after 15 minutes the countdown). The log says "MOCK" on every ÖBB update.
 
 endmenu

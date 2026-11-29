@@ -208,18 +208,19 @@ static bool fetch_wl(void)
                 board_dir_append_later(&s_tmp[r].dir[d], &s_sched[r].dir[d], time(NULL));
             }
 #if CONFIG_TRANSIT_MOCK_DISRUPTIONS
-            // Testing: no departures towards Bruno-Marek-Allee in the next 46 minutes, so the
-            // row shows "Nächste Abfahrt: ..." (tap the O row to switch to that direction).
+            // Testing: towards Bruno-Marek-Allee only one departure, 60 minutes after the first
+            // update (fixed from then on). The row shows "Nächste Abfahrt" and the time for the
+            // first 15 minutes, then counts down from 45 (tap the O row for that direction).
             if (g_board_rows[r].src == TRANSIT_SRC_WL && strstr(g_board_rows[r].dir[d].label, "Bruno")) {
-                board_dir_data_t *m = &s_tmp[r].dir[d];
-                const int64_t until = (int64_t)time(NULL) + 46 * 60;
-                int keep = 0;
-                for (int i = 0; i < m->count; i++) {
-                    if (m->deps[i].when >= until) {
-                        m->deps[keep++] = m->deps[i];
-                    }
+                static int64_t s_mock_at;  // set once
+                if (s_mock_at == 0) {
+                    s_mock_at = (int64_t)time(NULL) + 60 * 60;
                 }
-                m->count = keep;
+                board_dir_data_t *m = &s_tmp[r].dir[d];
+                char line[BOARD_LINE_LEN];
+                strlcpy(line, m->count ? m->deps[0].line : "O", sizeof(line));
+                board_dir_clear(m);
+                board_dir_add(m, s_mock_at, true, line, "Bruno-Marek-Allee", 1);
             }
 #endif
         }
@@ -252,7 +253,7 @@ static int s_oebb_count;     // departures in the last update (all products), fo
 static int s_oebb_realtime;  // ... of which with live data
 static int s_oebb_cancelled; // ... and cancelled
 #if CONFIG_TRANSIT_MOCK_DISRUPTIONS
-#define MOCK_NOTE " - MOCK: 2nd cancelled, 3rd +4 min; O to Bruno-Marek-Allee: nothing for 46 min"
+#define MOCK_NOTE " - MOCK: 2nd cancelled, 3rd +4 min; O to Bruno-Marek-Allee: one departure at start + 60 min"
 #else
 #define MOCK_NOTE ""
 #endif
