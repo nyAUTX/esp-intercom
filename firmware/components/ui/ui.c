@@ -31,13 +31,38 @@ extern const lv_image_dsc_t img_sbahn_80;     // generated from assets/S-Bahn_Au
 extern const lv_image_dsc_t img_airplane_22;  // generated from assets/airplane.svg
 extern const lv_image_dsc_t img_cityjet_desiro;       // assets/cityjet_desiro.png (tools/png_to_lvgl.py)
 extern const lv_image_dsc_t img_cityjet_doppelstock;  // assets/cityjet_doppelstock.png
+extern const lv_image_dsc_t img_wien_type_u;          // assets/wien_type_u.png: U-Bahn type U (not step-free)
+extern const lv_image_dsc_t img_wien_type_x;          // assets/wien_type_x.png: U-Bahn type X (step-free)
+
+// Rows with a vehicle type icon in the long-press overview: ÖBB (Cityjet types) and the
+// U-Bahn lines (type U / type X from the WL step-free flag).
+static bool row_has_vehicle_icons(const board_row_cfg_t *cfg)
+{
+    return cfg->src == TRANSIT_SRC_OEBB || (cfg->src == TRANSIT_SRC_WL && cfg->badge[0] == 'U');
+}
+
+// Icon for one departure, NULL = none (icons off, type unknown, e.g. WL timetable entries).
+static const lv_image_dsc_t *vehicle_icon(const board_row_cfg_t *cfg, const board_dep_t *d)
+{
+    if (!ui_train_icons_enabled()) {
+        return NULL;
+    }
+    if (cfg->src == TRANSIT_SRC_OEBB) {
+        // Ruhezone -> double-deck Cityjet, otherwise Cityjet Desiro ML (see oebb_parse_mgate).
+        return d->vehicle == OEBB_VEHICLE_CITYJET_DOPPELSTOCK ? &img_cityjet_doppelstock
+               : d->vehicle == OEBB_VEHICLE_CITYJET_DESIRO    ? &img_cityjet_desiro
+                                                              : NULL;
+    }
+    // WL: step-free ("_" under the time) = type X, not step-free ("." under the time) = type U.
+    return d->barrier_free == 1 ? &img_wien_type_x : d->barrier_free == 0 ? &img_wien_type_u : NULL;
+}
 
 #define MAX_ROWS         8
 #define MANUAL_DIR_S     (30 * 60)  // a direction chosen by tapping is kept this long
 #define STALE_AFTER_S    300        // data older than this is greyed out
 #define CLOCK_AFTER_MIN  45         // further away: clock time ("16:25") instead of minutes
 #define OVERVIEW_CLOSE_S (30 * 60)
-#define DELAY_SWAP_S     5          // overview: train icon and "+N" delay alternate this often  // long-press overview closes by itself after 30 minutes
+#define ICON_DIM_OPA     LV_OPA_30  // overview: train icon behind a "+N" delay, or not reachable  // long-press overview closes by itself after 30 minutes
 
 // --------------------------------------------------------------------------
 // Minute cell: number (or "*" when departing now), low-floor marker below it
@@ -360,25 +385,21 @@ static void overview_update(int64_t now, bool have_time)
                                       lv_color_hex(sbahn ? cfg->badge_bg : COLOR_OEBB_RED), 0);
         }
         if (s_ov_train[k]) {
-            // Ruhezone -> double-deck Cityjet, otherwise Cityjet Desiro ML (see oebb_parse_mgate).
-            const lv_image_dsc_t *icon = !ui_train_icons_enabled() ? NULL
-                                         : deps[k]->vehicle == OEBB_VEHICLE_CITYJET_DOPPELSTOCK ? &img_cityjet_doppelstock
-                                         : deps[k]->vehicle == OEBB_VEHICLE_CITYJET_DESIRO      ? &img_cityjet_desiro
-                                                                                                 : NULL;
-            // Late trains: "+N" in red - alternating with the icon every DELAY_SWAP_S seconds,
-            // or all the time when there is no icon.
+            const lv_image_dsc_t *icon = vehicle_icon(cfg, deps[k]);
+            // Late trains (ÖBB): "+N" in red on top of the dimmed icon, or on its own at the
+            // right when the type is unknown. Not reachable: icon dimmed, "+N" grey.
             const bool late = deps[k]->delay > 0;
-            const bool show_delay = late && (icon == NULL || (mono_s() / DELAY_SWAP_S) % 2 == 1);
-            if (icon && !show_delay) {
+            if (icon) {
                 lv_image_set_src(s_ov_train[k], icon);
-                lv_obj_set_style_image_opa(s_ov_train[k], unreachable ? LV_OPA_40 : LV_OPA_COVER, 0);
+                lv_obj_set_style_image_opa(s_ov_train[k], late || unreachable ? ICON_DIM_OPA : LV_OPA_COVER, 0);
                 lv_obj_remove_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
             } else {
                 lv_obj_add_flag(s_ov_train[k], LV_OBJ_FLAG_HIDDEN);
             }
-            if (show_delay) {
+            if (late) {
                 lv_label_set_text_fmt(s_ov_delay[k], "+%d", deps[k]->delay);
                 lv_obj_set_style_text_color(s_ov_delay[k], lv_color_hex(unreachable ? COLOR_MUTED : COLOR_ERROR), 0);
+                lv_obj_align(s_ov_delay[k], icon ? LV_ALIGN_CENTER : LV_ALIGN_RIGHT_MID, 0, 0);  // the icon fills the slot
                 lv_obj_remove_flag(s_ov_delay[k], LV_OBJ_FLAG_HIDDEN);
             } else {
                 lv_obj_add_flag(s_ov_delay[k], LV_OBJ_FLAG_HIDDEN);
@@ -469,12 +490,14 @@ static void overview_open(size_t i)
         // Clock times in the same font as the minutes; wide enough for "17:51" plus the live icon.
         min_cell_create(&s_ov_cell[k], item, g_ui_font.label, g_ui_font.label, 116, 62, -3);
 
-        if (cfg->src == TRANSIT_SRC_OEBB && ui_train_icons_enabled()) {
-            // Far right, after the minutes: train type icon, alternating with "+N" when late
-            // (fixed-width slot, right-aligned). Icons off: no slot, the minutes stay at the
-            // right edge and a delay shows only as the red time.
+        if (row_has_vehicle_icons(cfg) && ui_train_icons_enabled()) {
+            // Far right, after the minutes: vehicle type icon, with "+N" on top when late
+            // (ÖBB; fixed-width slot, right-aligned). Icons off: no slot, the minutes stay at
+            // the right edge and a delay shows only as the red time.
             lv_obj_t *slot = plain_container(item);
-            const int32_t icon_w = LV_MAX(img_cityjet_doppelstock.header.w, img_cityjet_desiro.header.w);
+            const int32_t icon_w = cfg->src == TRANSIT_SRC_OEBB
+                                       ? LV_MAX(img_cityjet_doppelstock.header.w, img_cityjet_desiro.header.w)
+                                       : LV_MAX(img_wien_type_u.header.w, img_wien_type_x.header.w);
             lv_obj_set_size(slot, icon_w, 46);
             s_ov_train[k] = lv_image_create(slot);
             lv_obj_align(s_ov_train[k], LV_ALIGN_RIGHT_MID, 0, 0);

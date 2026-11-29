@@ -935,7 +935,7 @@ static void build_main(void)
     lv_obj_set_style_pad_row(icons_txt, 4, 0);
     lv_obj_set_flex_flow(icons_txt, LV_FLEX_FLOW_COLUMN);
     label(icons_txt, g_ui_font.body, COLOR_TEXT, "Zugtyp-Symbole");
-    lv_obj_t *icons_sub = label(icons_txt, g_ui_font.small, COLOR_MUTED, "Cityjet in der S-Bahn-Übersicht");
+    lv_obj_t *icons_sub = label(icons_txt, g_ui_font.small, COLOR_MUTED, "U-Bahn und S-Bahn in der Detailansicht");
     lv_obj_set_width(icons_sub, lv_pct(100));
     lv_label_set_long_mode(icons_sub, LV_LABEL_LONG_MODE_WRAP);
     s_icons_img = lv_image_create(icons_row);  // what it looks like
