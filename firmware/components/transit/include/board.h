@@ -7,9 +7,9 @@
 #include <stdint.h>
 
 #define BOARD_DIRS       2   // [0] = default direction, [1] = opposite (shown after a tap)
-#define BOARD_MAX_DEPS   16  // departures kept per direction
+#define BOARD_MAX_DEPS   20  // departures kept per direction (room for the 16 in the detail view)
 #define BOARD_SHOW_DEPS  3   // departures shown per row
-#define BOARD_DETAIL_DEPS 12 // departures shown in the long-press overview
+#define BOARD_DETAIL_DEPS 16 // departures shown in the long-press overview (full screen)
 #define BOARD_LINE_LEN   8
 #define BOARD_DEST_LEN   40
 

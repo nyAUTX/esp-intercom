@@ -846,7 +846,7 @@ static void on_info_clicked(lv_event_t *e)
     label(panel, g_ui_font.title, COLOR_TEXT, "Info");
     lv_obj_t *txt = label(panel, g_ui_font.small, COLOR_TEXT,
                           "Zeile antippen: Gegenrichtung (für 30 Minuten).\n"
-                          "Zeile gedrückt halten: die nächsten 12 Abfahrten mit Ziel.\n"
+                          "Zeile gedrückt halten: die nächsten 16 Abfahrten mit Ziel.\n"
                           "Uhrzeit gedrückt halten: Einstellungen.\n\n"
                           "Abfahrtsdaten: Wiener Linien (Open Data, CC BY 4.0) und ÖBB.\n"
                           "Symbole: Material Design Icons (Pictogrammers, Apache 2.0).\n"
