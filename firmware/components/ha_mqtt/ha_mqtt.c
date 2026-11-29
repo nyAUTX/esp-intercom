@@ -3,6 +3,7 @@
 #include <string.h>
 #include <math.h>
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "esp_app_desc.h"
@@ -17,12 +18,15 @@ static const char *TAG = "ha_mqtt";
 
 #define DISCOVERY_PREFIX "homeassistant"
 #define JSON_MAX         1024
+#define TOPIC_MAX        96
+#define PAYLOAD_MAX      64
 
 static esp_mqtt_client_handle_t s_client;
 static SemaphoreHandle_t s_client_mutex;  // guards s_client while it is replaced (reconfigure)
 static const ha_callbacks_t *s_cb;
 static bool s_has_sensor;
 static volatile ha_state_t s_state = HA_STATE_DISABLED;
+static bool s_announced;  // discovery configs sent since this client started (MQTT task only)
 
 static char s_uri[96];
 static char s_user[48];
@@ -30,6 +34,17 @@ static char s_pass[64];
 static char s_id[24];        // "intercom_a1b2c3"
 static char s_base[48];      // "esp-intercom/intercom_a1b2c3"
 static char s_dev[256];      // device block for discovery payloads
+
+// Reports from other tasks (LVGL, sensors) go through this queue to a small sender task, which
+// publishes them right away. (esp_mqtt_client_enqueue() would only send them on the MQTT
+// task's next loop, up to a second later.) The LVGL task never blocks on the network.
+typedef struct {
+    char topic[TOPIC_MAX];
+    char payload[PAYLOAD_MAX];
+    uint8_t qos;
+    bool retain;
+} pub_msg_t;
+static QueueHandle_t s_pub_q;
 
 // Cached state, re-sent after every (re)connect.
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -40,9 +55,15 @@ static struct {
     bool auto_known, auto_on;
     bool label_known[HA_BUTTON_COUNT];
     char label[HA_BUTTON_COUNT][HA_LABEL_MAX + 1];
+    bool icon_known[HA_BUTTON_COUNT];
+    char icon[HA_BUTTON_COUNT][HA_ICON_MAX + 1];
     float lux;
     float lux_sent;
     int64_t lux_sent_us;
+    bool temp_known;
+    float temp;
+    bool rssi_known;
+    int rssi;
 } s_cache = { .lux = -1, .lux_sent = -1 };
 
 // --------------------------------------------------------------------------
@@ -54,24 +75,54 @@ static bool connected(void)
     return s_client && s_state == HA_STATE_CONNECTED;
 }
 
-static void publish(const char *topic, const char *payload, bool retain)
+// Client of the event being handled. Only used on the MQTT task, inside its event handler,
+// where the client is guaranteed alive - so no s_client_mutex there. (The MQTT task holds the
+// client's internal lock while dispatching events; taking s_client_mutex in the handler could
+// deadlock against the sender task, which takes s_client_mutex and then that lock.)
+static esp_mqtt_client_handle_t s_evt_client;
+
+/** Publish from the MQTT event handler. */
+static void publish_now(const char *topic, const char *payload, int qos, bool retain)
 {
-    if (s_client_mutex == NULL) {
-        return;
+    if (s_evt_client) {
+        esp_mqtt_client_publish(s_evt_client, topic, payload, 0, qos, retain);
     }
-    xSemaphoreTake(s_client_mutex, portMAX_DELAY);
-    if (s_client) {
-        // enqueue: non-blocking, safe from the LVGL task; sent by the MQTT task.
-        esp_mqtt_client_enqueue(s_client, topic, payload, 0, 1, retain, true);
-    }
-    xSemaphoreGive(s_client_mutex);
 }
 
-static void publish_sub(const char *sub, const char *payload, bool retain)
+static void publish_sub_now(const char *sub, const char *payload, int qos, bool retain)
 {
-    char topic[96];
+    char topic[TOPIC_MAX];
     snprintf(topic, sizeof(topic), "%s/%s", s_base, sub);
-    publish(topic, payload, retain);
+    publish_now(topic, payload, qos, retain);
+}
+
+/** Hand a state report to the sender task (non-blocking; dropped while not connected). */
+static void publish_sub_async(const char *sub, const char *payload, int qos, bool retain)
+{
+    if (!connected() || s_pub_q == NULL) {
+        return;  // cached; sent after the next connect
+    }
+    pub_msg_t m = { .qos = (uint8_t)qos, .retain = retain };
+    snprintf(m.topic, sizeof(m.topic), "%s/%s", s_base, sub);
+    strlcpy(m.payload, payload, sizeof(m.payload));
+    if (xQueueSend(s_pub_q, &m, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "send queue full, dropped %s", sub);
+    }
+}
+
+static void sender_task(void *arg)
+{
+    pub_msg_t m;
+    for (;;) {
+        if (xQueueReceive(s_pub_q, &m, portMAX_DELAY) != pdTRUE || !connected()) {
+            continue;
+        }
+        xSemaphoreTake(s_client_mutex, portMAX_DELAY);
+        if (s_client) {
+            esp_mqtt_client_publish(s_client, m.topic, m.payload, 0, m.qos, m.retain);
+        }
+        xSemaphoreGive(s_client_mutex);
+    }
 }
 
 /** Entity discovery config. fields = component-specific JSON members (no braces). */
@@ -85,7 +136,7 @@ static void announce(const char *component, const char *object, const char *fiel
     }
     snprintf(json, JSON_MAX, "{%s,\"uniq_id\":\"%s_%s\",\"obj_id\":\"%s_%s\",\"avty_t\":\"%s/status\",%s}",
              fields, s_id, object, s_id, object, s_base, s_dev);
-    publish(topic, json, true);
+    publish_now(topic, json, 1, true);
     free(json);
 }
 
@@ -93,7 +144,7 @@ static void unannounce(const char *component, const char *object)
 {
     char topic[128];
     snprintf(topic, sizeof(topic), DISCOVERY_PREFIX "/%s/%s/%s/config", component, s_id, object);
-    publish(topic, "", true);  // empty retained config removes the entity
+    publish_now(topic, "", 1, true);  // empty retained config removes the entity
 }
 
 static void announce_all(void)
@@ -113,7 +164,7 @@ static void announce_all(void)
 
     snprintf(f, sizeof(f),
              "\"name\":\"Helligkeit\",\"stat_t\":\"%s/brightness\",\"cmd_t\":\"%s/brightness/set\","
-             "\"min\":1,\"max\":100,\"step\":1,\"unit_of_meas\":\"%%\",\"mode\":\"slider\",\"icon\":\"mdi:brightness-6\"",
+             "\"min\":0,\"max\":100,\"step\":1,\"unit_of_meas\":\"%%\",\"mode\":\"slider\",\"icon\":\"mdi:brightness-6\"",
              s_base, s_base);
     announce("number", "brightness", f);
 
@@ -133,13 +184,32 @@ static void announce_all(void)
         unannounce("sensor", "illuminance");
     }
 
+    // Diagnostics: the ESP32-P4's internal sensor measures the chip, not the room.
+    snprintf(f, sizeof(f),
+             "\"name\":\"Chip-Temperatur\",\"stat_t\":\"%s/temperature\",\"dev_cla\":\"temperature\","
+             "\"unit_of_meas\":\"°C\",\"stat_cla\":\"measurement\",\"ent_cat\":\"diagnostic\"",
+             s_base);
+    announce("sensor", "temperature", f);
+    snprintf(f, sizeof(f),
+             "\"name\":\"WLAN-Signal\",\"stat_t\":\"%s/rssi\",\"dev_cla\":\"signal_strength\","
+             "\"unit_of_meas\":\"dBm\",\"stat_cla\":\"measurement\",\"ent_cat\":\"diagnostic\"",
+             s_base);
+    announce("sensor", "rssi", f);
+
     for (int i = 1; i <= HA_BUTTON_COUNT; i++) {
         char obj[16];
         snprintf(obj, sizeof(obj), "label_%d", i);
         snprintf(f, sizeof(f),
                  "\"name\":\"Taste %d Beschriftung\",\"stat_t\":\"%s/label/%d\",\"cmd_t\":\"%s/label/%d/set\","
-                 "\"max\":%d,\"icon\":\"mdi:form-textbox\"",
+                 "\"max\":%d,\"icon\":\"mdi:form-textbox\",\"ent_cat\":\"config\"",
                  i, s_base, i, s_base, i, HA_LABEL_MAX);
+        announce("text", obj, f);
+
+        snprintf(obj, sizeof(obj), "icon_%d", i);
+        snprintf(f, sizeof(f),
+                 "\"name\":\"Taste %d Symbol\",\"stat_t\":\"%s/icon/%d\",\"cmd_t\":\"%s/icon/%d/set\","
+                 "\"max\":%d,\"icon\":\"mdi:emoticon-outline\",\"ent_cat\":\"config\"",
+                 i, s_base, i, s_base, i, HA_ICON_MAX);
         announce("text", obj, f);
 
         // Device trigger: shows up in the automation editor as "Taste i gedrückt".
@@ -151,7 +221,7 @@ static void announce_all(void)
                      "{\"atype\":\"trigger\",\"t\":\"%s/button/%d\",\"type\":\"button_short_press\","
                      "\"stype\":\"button_%d\",\"pl\":\"press\",%s}",
                      s_base, i, i, s_dev);
-            publish(topic, json, true);
+            publish_now(topic, json, 1, true);
             free(json);
         }
     }
@@ -163,46 +233,71 @@ static void publish_states(void)
     typeof(s_cache) c = s_cache;
     portEXIT_CRITICAL(&s_lock);
 
-    publish_sub("status", "online", true);
+    publish_sub_now("status", "online", 1, true);
     if (c.bell_known) {
-        publish_sub("bell", c.bell ? "ON" : "OFF", true);
+        publish_sub_now("bell", c.bell ? "ON" : "OFF", 1, true);
     }
     if (c.brightness_known) {
         char v[8];
         snprintf(v, sizeof(v), "%d", c.brightness);
-        publish_sub("brightness", v, true);
+        publish_sub_now("brightness", v, 1, true);
     }
     if (s_has_sensor && c.auto_known) {
-        publish_sub("auto_brightness", c.auto_on ? "ON" : "OFF", true);
+        publish_sub_now("auto_brightness", c.auto_on ? "ON" : "OFF", 1, true);
     }
     for (int i = 0; i < HA_BUTTON_COUNT; i++) {
+        char sub[16];
         if (c.label_known[i]) {
-            char sub[16];
             snprintf(sub, sizeof(sub), "label/%d", i + 1);
-            publish_sub(sub, c.label[i], true);
+            publish_sub_now(sub, c.label[i], 1, true);
+        }
+        if (c.icon_known[i]) {
+            snprintf(sub, sizeof(sub), "icon/%d", i + 1);
+            publish_sub_now(sub, c.icon[i], 1, true);
         }
     }
+    char v[16];
     if (s_has_sensor && c.lux >= 0) {
-        char v[16];
         snprintf(v, sizeof(v), "%.1f", c.lux);
-        publish_sub("illuminance", v, false);
+        publish_sub_now("illuminance", v, 0, false);
+    }
+    if (c.temp_known) {
+        snprintf(v, sizeof(v), "%.1f", c.temp);
+        publish_sub_now("temperature", v, 0, true);
+    }
+    if (c.rssi_known) {
+        snprintf(v, sizeof(v), "%d", c.rssi);
+        publish_sub_now("rssi", v, 0, true);
     }
 }
 
 static void subscribe_all(void)
 {
-    const char *subs[] = { "door/press", "bell/set", "brightness/set", "auto_brightness/set", "label/+/set" };
+    const char *subs[] = { "door/press", "bell/set", "brightness/set", "auto_brightness/set", "label/+/set",
+                           "icon/+/set" };
     for (size_t i = 0; i < sizeof(subs) / sizeof(subs[0]); i++) {
-        char topic[96];
+        char topic[TOPIC_MAX];
         snprintf(topic, sizeof(topic), "%s/%s", s_base, subs[i]);
-        esp_mqtt_client_subscribe(s_client, topic, 1);
+        esp_mqtt_client_subscribe(s_evt_client, topic, 1);
     }
-    esp_mqtt_client_subscribe(s_client, DISCOVERY_PREFIX "/status", 1);  // HA restarts -> re-announce
+    esp_mqtt_client_subscribe(s_evt_client, DISCOVERY_PREFIX "/status", 1);  // HA restarts -> re-announce
 }
 
 static bool is_on(const char *payload)
 {
     return strcasecmp(payload, "ON") == 0 || strcmp(payload, "1") == 0 || strcasecmp(payload, "true") == 0;
+}
+
+/** "label/2/set" -> 1 (0-based), -1 if not "<prefix><n>/set". */
+static int button_index(const char *sub, const char *prefix)
+{
+    const size_t n = strlen(prefix);
+    if (strncmp(sub, prefix, n) != 0) {
+        return -1;
+    }
+    char *end;
+    const long i = strtol(sub + n, &end, 10);
+    return (i >= 1 && i <= HA_BUTTON_COUNT && strcmp(end, "/set") == 0) ? (int)i - 1 : -1;
 }
 
 static void handle_message(const char *topic, const char *payload)
@@ -220,6 +315,7 @@ static void handle_message(const char *topic, const char *payload)
         return;
     }
     const char *sub = topic + blen + 1;
+    int i;
 
     if (strcmp(sub, "door/press") == 0) {
 #if CONFIG_HA_MQTT_DOOR_ENABLE
@@ -233,20 +329,25 @@ static void handle_message(const char *topic, const char *payload)
             s_cb->bell_set(is_on(payload));
         }
     } else if (strcmp(sub, "brightness/set") == 0) {
-        const int pct = atoi(payload);
-        if (pct >= 1 && pct <= 100 && s_cb->brightness_set) {
+        const int pct = (int)lroundf(strtof(payload, NULL));  // HA may send "42" or "42.0"
+        if (pct >= 0 && pct <= 100 && s_cb->brightness_set) {
             s_cb->brightness_set(pct);
         }
     } else if (strcmp(sub, "auto_brightness/set") == 0) {
         if (s_cb->auto_brightness_set) {
             s_cb->auto_brightness_set(is_on(payload));
         }
-    } else if (strncmp(sub, "label/", 6) == 0) {
-        const int n = atoi(sub + 6);
-        if (n >= 1 && n <= HA_BUTTON_COUNT && strstr(sub, "/set") && s_cb->label_set) {
+    } else if ((i = button_index(sub, "label/")) >= 0) {
+        if (s_cb->label_set) {
             char text[HA_LABEL_MAX + 1];
             strlcpy(text, payload, sizeof(text));
-            s_cb->label_set(n - 1, text);
+            s_cb->label_set(i, text);
+        }
+    } else if ((i = button_index(sub, "icon/")) >= 0) {
+        if (s_cb->icon_set) {
+            char icon[HA_ICON_MAX + 1];
+            strlcpy(icon, payload, sizeof(icon));
+            s_cb->icon_set(i, icon);
         }
     }
 }
@@ -254,12 +355,19 @@ static void handle_message(const char *topic, const char *payload)
 static void on_mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     esp_mqtt_event_handle_t e = data;
+    s_evt_client = e->client;
     switch ((esp_mqtt_event_id_t)id) {
     case MQTT_EVENT_CONNECTED:
         ESP_LOGI(TAG, "connected to %s", s_uri);
         s_state = HA_STATE_CONNECTED;
         subscribe_all();
-        announce_all();
+        // Discovery configs are retained on the broker: send them once per client start (and
+        // when Home Assistant restarts), not on every reconnect. That keeps reconnects small,
+        // which matters on a slow Wi-Fi link.
+        if (!s_announced) {
+            announce_all();
+            s_announced = true;
+        }
         publish_states();
         break;
     case MQTT_EVENT_DISCONNECTED:
@@ -271,7 +379,7 @@ static void on_mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *da
     case MQTT_EVENT_DATA:
         if (e->current_data_offset == 0 && e->topic_len > 0 && e->data_len == e->total_data_len) {
             char topic[128];
-            char payload[64];
+            char payload[PAYLOAD_MAX];
             snprintf(topic, sizeof(topic), "%.*s", e->topic_len, e->topic);
             snprintf(payload, sizeof(payload), "%.*s", e->data_len, e->data);
             handle_message(topic, payload);
@@ -312,6 +420,7 @@ static esp_err_t client_start(void)
         .credentials.client_id = s_id,
         .session.last_will = { .topic = will_topic, .msg = "offline", .msg_len = 7, .qos = 1, .retain = 1 },
         .session.keepalive = 30,
+        .network.reconnect_timeout_ms = 5000,
         .buffer.size = 1536,
         .buffer.out_size = 1536,
     };
@@ -321,6 +430,7 @@ static esp_err_t client_start(void)
         s_state = HA_STATE_DISABLED;
         return ESP_FAIL;
     }
+    s_announced = false;  // new broker or credentials: announce again
     esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, on_mqtt_event, NULL);
     xSemaphoreTake(s_client_mutex, portMAX_DELAY);
     s_client = client;
@@ -350,7 +460,9 @@ esp_err_t ha_mqtt_start(const ha_callbacks_t *cb, bool has_light_sensor)
     s_cb = cb;
     s_has_sensor = has_light_sensor;
     s_client_mutex = xSemaphoreCreateMutex();
-    if (s_client_mutex == NULL) {
+    s_pub_q = xQueueCreate(16, sizeof(pub_msg_t));
+    if (s_client_mutex == NULL || s_pub_q == NULL ||
+        xTaskCreate(sender_task, "mqtt_send", 4096, NULL, 5, NULL) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
 
@@ -448,9 +560,7 @@ void ha_mqtt_report_bell(bool on)
     s_cache.bell_known = true;
     s_cache.bell = on;
     portEXIT_CRITICAL(&s_lock);
-    if (connected()) {
-        publish_sub("bell", on ? "ON" : "OFF", true);
-    }
+    publish_sub_async("bell", on ? "ON" : "OFF", 1, true);
 }
 
 void ha_mqtt_report_brightness(int pct)
@@ -459,11 +569,9 @@ void ha_mqtt_report_brightness(int pct)
     s_cache.brightness_known = true;
     s_cache.brightness = pct;
     portEXIT_CRITICAL(&s_lock);
-    if (connected()) {
-        char v[8];
-        snprintf(v, sizeof(v), "%d", pct);
-        publish_sub("brightness", v, true);
-    }
+    char v[8];
+    snprintf(v, sizeof(v), "%d", pct);
+    publish_sub_async("brightness", v, 1, true);
 }
 
 void ha_mqtt_report_auto_brightness(bool on)
@@ -472,8 +580,8 @@ void ha_mqtt_report_auto_brightness(bool on)
     s_cache.auto_known = true;
     s_cache.auto_on = on;
     portEXIT_CRITICAL(&s_lock);
-    if (connected() && s_has_sensor) {
-        publish_sub("auto_brightness", on ? "ON" : "OFF", true);
+    if (s_has_sensor) {
+        publish_sub_async("auto_brightness", on ? "ON" : "OFF", 1, true);
     }
 }
 
@@ -486,11 +594,23 @@ void ha_mqtt_report_label(int index, const char *text)
     s_cache.label_known[index] = true;
     strlcpy(s_cache.label[index], text, sizeof(s_cache.label[index]));
     portEXIT_CRITICAL(&s_lock);
-    if (connected()) {
-        char sub[16];
-        snprintf(sub, sizeof(sub), "label/%d", index + 1);
-        publish_sub(sub, text, true);
+    char sub[16];
+    snprintf(sub, sizeof(sub), "label/%d", index + 1);
+    publish_sub_async(sub, text, 1, true);
+}
+
+void ha_mqtt_report_icon(int index, const char *icon)
+{
+    if (index < 0 || index >= HA_BUTTON_COUNT) {
+        return;
     }
+    portENTER_CRITICAL(&s_lock);
+    s_cache.icon_known[index] = true;
+    strlcpy(s_cache.icon[index], icon, sizeof(s_cache.icon[index]));
+    portEXIT_CRITICAL(&s_lock);
+    char sub[16];
+    snprintf(sub, sizeof(sub), "icon/%d", index + 1);
+    publish_sub_async(sub, icon, 1, true);
 }
 
 void ha_mqtt_report_lux(float lux)
@@ -510,19 +630,41 @@ void ha_mqtt_report_lux(float lux)
     }
     char v[16];
     snprintf(v, sizeof(v), "%.1f", lux);
-    publish_sub("illuminance", v, false);
+    publish_sub_async("illuminance", v, 0, false);
     portENTER_CRITICAL(&s_lock);
     s_cache.lux_sent = lux;
     s_cache.lux_sent_us = now;
     portEXIT_CRITICAL(&s_lock);
 }
 
+void ha_mqtt_report_temperature(float celsius)
+{
+    portENTER_CRITICAL(&s_lock);
+    s_cache.temp_known = true;
+    s_cache.temp = celsius;
+    portEXIT_CRITICAL(&s_lock);
+    char v[16];
+    snprintf(v, sizeof(v), "%.1f", celsius);
+    publish_sub_async("temperature", v, 0, true);
+}
+
+void ha_mqtt_report_rssi(int dbm)
+{
+    portENTER_CRITICAL(&s_lock);
+    s_cache.rssi_known = true;
+    s_cache.rssi = dbm;
+    portEXIT_CRITICAL(&s_lock);
+    char v[16];
+    snprintf(v, sizeof(v), "%d", dbm);
+    publish_sub_async("rssi", v, 0, true);
+}
+
 void ha_mqtt_button_pressed(int index)
 {
-    if (index < 0 || index >= HA_BUTTON_COUNT || !connected()) {
+    if (index < 0 || index >= HA_BUTTON_COUNT) {
         return;
     }
     char sub[16];
     snprintf(sub, sizeof(sub), "button/%d", index + 1);
-    publish_sub(sub, "press", false);
+    publish_sub_async(sub, "press", 1, false);
 }

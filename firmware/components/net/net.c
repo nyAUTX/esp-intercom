@@ -4,7 +4,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/timers.h"
+#include "freertos/semphr.h"
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "esp_timer.h"
 #include "esp_check.h"
 #include "esp_wifi.h"
@@ -26,6 +28,7 @@ static net_status_t s_status = { .state = NET_STATE_UNCONFIGURED };
 static char s_ssid[33];
 static volatile bool s_time_synced;
 static volatile bool s_scanning;
+static SemaphoreHandle_t s_scan_done;  // given by WIFI_EVENT_SCAN_DONE
 static TimerHandle_t s_retry_timer;
 static TimerHandle_t s_watchdog_timer;
 static int64_t s_last_attempt_us;
@@ -199,7 +202,11 @@ static void retry_cb(TimerHandle_t t)
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
+    if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
+        if (s_scan_done) {
+            xSemaphoreGive(s_scan_done);
+        }
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         if (is_configured()) {
             wifi_connect("start");
         }
@@ -224,7 +231,18 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         xTimerChangePeriod(s_retry_timer, pdMS_TO_TICKS(delay_ms), 0);  // also (re)starts it
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *e = data;
-        ESP_LOGI(TAG, "connected, ip " IPSTR, IP2STR(&e->ip_info.ip));
+        // Power save off again: the coprocessor may restore its default on (re)connect.
+        esp_wifi_set_ps(WIFI_PS_NONE);
+        wifi_ps_type_t ps = WIFI_PS_MAX_MODEM;
+        esp_wifi_get_ps(&ps);
+        wifi_ap_record_t ap;
+        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+            ESP_LOGI(TAG, "connected, ip " IPSTR ", channel %d, RSSI %d dBm, %s, power save %s", IP2STR(&e->ip_info.ip),
+                     ap.primary, ap.rssi, ap.phy_11ax ? "11ax" : ap.phy_11n ? "11n" : "11b/g",
+                     ps == WIFI_PS_NONE ? "off" : "ON");
+        } else {
+            ESP_LOGI(TAG, "connected, ip " IPSTR, IP2STR(&e->ip_info.ip));
+        }
         s_retry_count = 0;
         portENTER_CRITICAL(&s_lock);
         s_status.last_reason = 0;
@@ -261,23 +279,42 @@ static void scan_task(void *arg)
         esp_wifi_disconnect();  // a pending connect attempt blocks scanning
     }
 
-    wifi_scan_config_t sc = { .show_hidden = false };
+    // Non-blocking scan, waited for with a timeout: a blocking scan that never returned (the
+    // coprocessor not answering) used to leave s_scanning set for good - no list in Settings
+    // and no more Wi-Fi reconnects, since those are skipped while scanning.
+    wifi_scan_config_t sc = { .show_hidden = true };  // hidden ones only for the log
+    xSemaphoreTake(s_scan_done, 0);                    // drop a stale event
     esp_err_t err = ESP_FAIL;
     for (int i = 0; i < 3 && err != ESP_OK; i++) {
-        err = esp_wifi_scan_start(&sc, true);
+        err = esp_wifi_scan_start(&sc, false);
         if (err != ESP_OK) {
             vTaskDelay(pdMS_TO_TICKS(500));
         }
+    }
+    if (err == ESP_OK && xSemaphoreTake(s_scan_done, pdMS_TO_TICKS(10000)) != pdTRUE) {
+        ESP_LOGW(TAG, "scan did not finish within 10 s");
+        esp_wifi_scan_stop();
+        err = ESP_ERR_TIMEOUT;
     }
 
     net_ap_t results[NET_SCAN_MAX];
     int count = 0;
     if (err == ESP_OK) {
-        uint16_t n = 32;
-        wifi_ap_record_t *recs = calloc(n, sizeof(*recs));
+        // Ask for the real count first: over esp_hosted, get_ap_records() leaves n unchanged
+        // and the rest of the array empty.
+        uint16_t found = 0;
+        esp_wifi_scan_get_ap_num(&found);
+        uint16_t n = found < 32 ? found : 32;
+        wifi_ap_record_t *recs = calloc(n ? n : 1, sizeof(*recs));
         if (recs && esp_wifi_scan_get_ap_records(&n, recs) == ESP_OK) {
             for (int i = 0; i < n; i++) {
                 const char *ssid = (const char *)recs[i].ssid;
+                if (recs[i].primary == 0) {
+                    continue;  // empty record
+                }
+                // Every access point with its channel: shows crowded 2.4 GHz channels.
+                ESP_LOGI(TAG, "  ch %2d  %4d dBm  " MACSTR "  %s", recs[i].primary, recs[i].rssi,
+                         MAC2STR(recs[i].bssid), ssid[0] ? ssid : "(hidden)");
                 if (ssid[0] == '\0') {
                     continue;
                 }
@@ -363,6 +400,16 @@ net_scan_state_t net_scan_get(net_ap_t *out, int max, int *count)
 // Start
 // ---------------------------------------------------------------------------
 
+bool net_get_rssi(int *rssi)
+{
+    wifi_ap_record_t ap;
+    if (net_get_status().state != NET_STATE_CONNECTED || esp_wifi_sta_get_ap_info(&ap) != ESP_OK) {
+        return false;
+    }
+    *rssi = ap.rssi;
+    return true;
+}
+
 esp_err_t net_start(void)
 {
     setenv("TZ", CONFIG_INTERCOM_TZ, 1);
@@ -381,9 +428,10 @@ esp_err_t net_start(void)
     wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_RETURN_ON_ERROR(esp_wifi_init(&init_cfg), TAG, "wifi init");
 
+    s_scan_done = xSemaphoreCreateBinary();
     s_retry_timer = xTimerCreate("wifi_retry", pdMS_TO_TICKS(1000), pdFALSE, NULL, retry_cb);
     s_watchdog_timer = xTimerCreate("wifi_wd", pdMS_TO_TICKS(5000), pdTRUE, NULL, watchdog_cb);
-    if (s_retry_timer == NULL || s_watchdog_timer == NULL) {
+    if (s_retry_timer == NULL || s_watchdog_timer == NULL || s_scan_done == NULL) {
         return ESP_ERR_NO_MEM;
     }
     xTimerStart(s_watchdog_timer, 0);
@@ -392,6 +440,17 @@ esp_err_t net_start(void)
     ESP_RETURN_ON_ERROR(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL), TAG, "ip evt");
 
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "set mode");
+#if CONFIG_INTERCOM_WIFI_NO_11AX
+    esp_err_t proto_err = esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
+    if (proto_err != ESP_OK) {
+        ESP_LOGW(TAG, "could not disable 11ax: %s", esp_err_to_name(proto_err));
+    }
+#endif
+    // 20 MHz channels: less exposed to interference on crowded 2.4 GHz bands than HT40.
+    esp_err_t bw_err = esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20);
+    if (bw_err != ESP_OK) {
+        ESP_LOGW(TAG, "could not set HT20: %s", esp_err_to_name(bw_err));
+    }
     if (ssid[0]) {
         ESP_RETURN_ON_ERROR(apply_config(ssid, pass), TAG, "set config");
         set_status(NET_STATE_CONNECTING, 0);
@@ -401,6 +460,12 @@ esp_err_t net_start(void)
         ESP_LOGW(TAG, "no Wi-Fi configured: use the settings screen");
     }
     ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "wifi start");
+    // Mains powered: no modem sleep. With power saving on, the C6 missed most packets on
+    // some access points (TCP connects timing out while the association stayed up).
+    esp_err_t ps_err = esp_wifi_set_ps(WIFI_PS_NONE);
+    if (ps_err != ESP_OK) {
+        ESP_LOGW(TAG, "could not disable Wi-Fi power save: %s", esp_err_to_name(ps_err));
+    }
 
     esp_sntp_config_t sntp_cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG(CONFIG_INTERCOM_NTP_SERVER);
     sntp_cfg.sync_cb = on_time_sync;

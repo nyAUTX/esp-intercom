@@ -16,15 +16,15 @@ static void copy_str(char *dst, size_t size, const char *src)
     dst[size - 1] = '\0';
 }
 
-void board_dir_add(board_dir_data_t *d, int64_t when, bool realtime, const char *line, const char *dest,
-                   int barrier_free)
+board_dep_t *board_dir_add(board_dir_data_t *d, int64_t when, bool realtime, const char *line, const char *dest,
+                           int barrier_free)
 {
     int pos = d->count;
     while (pos > 0 && d->deps[pos - 1].when > when) {
         pos--;
     }
     if (pos >= BOARD_MAX_DEPS) {
-        return;  // later than everything we keep
+        return NULL;  // later than everything we keep
     }
     const int last = d->count < BOARD_MAX_DEPS ? d->count : BOARD_MAX_DEPS - 1;
     memmove(&d->deps[pos + 1], &d->deps[pos], (size_t)(last - pos) * sizeof(d->deps[0]));
@@ -33,9 +33,11 @@ void board_dir_add(board_dir_data_t *d, int64_t when, bool realtime, const char 
     copy_str(d->deps[pos].line, sizeof(d->deps[pos].line), line);
     copy_str(d->deps[pos].dest, sizeof(d->deps[pos].dest), dest);
     d->deps[pos].barrier_free = (int8_t)(barrier_free > 0 ? 1 : (barrier_free == 0 ? 0 : -1));
+    d->deps[pos].vehicle = 0;
     if (d->count < BOARD_MAX_DEPS) {
         d->count++;
     }
+    return &d->deps[pos];
 }
 
 int board_next(const board_dir_data_t *d, int64_t now, int min_minutes,

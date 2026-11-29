@@ -19,6 +19,13 @@ menu "esp-intercom"
         string "NTP server"
         default "pool.ntp.org"
 
+    config INTERCOM_WIFI_NO_11AX
+        bool "Connect without Wi-Fi 6 (802.11ax)"
+        default y
+        help
+            Use 802.11b/g/n only. With some Wi-Fi 6 routers the ESP32-C6 stayed associated
+            but most TCP connections timed out in 11ax mode.
+
     config INTERCOM_HEAP_MONITOR
         bool "Log heap usage (internal / DMA / PSRAM)"
         default y

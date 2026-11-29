@@ -47,6 +47,7 @@ typedef struct {
     char    line[BOARD_LINE_LEN];   // e.g. "S3", "U1"
     char    dest[BOARD_DEST_LEN];   // destination, UTF-8
     int8_t  barrier_free;           // 1 = low-floor / barrier-free, 0 = not, -1 = unknown (ÖBB)
+    uint8_t vehicle;                // ÖBB train type (oebb_vehicle_t), 0 = unknown
 } board_dep_t;
 
 typedef struct {
@@ -70,8 +71,8 @@ void board_dir_clear(board_dir_data_t *d);
  * Insert a departure keeping the list sorted; drops the latest when full.
  * line/dest may be NULL; barrier_free: 1 yes, 0 no, -1 unknown.
  */
-void board_dir_add(board_dir_data_t *d, int64_t when, bool realtime, const char *line, const char *dest,
-                   int barrier_free);
+board_dep_t *board_dir_add(board_dir_data_t *d, int64_t when, bool realtime, const char *line, const char *dest,
+                           int barrier_free);  // returns the inserted entry (NULL if dropped)
 
 /**
  * Next departures that are at least min_minutes away from now.

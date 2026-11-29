@@ -7,6 +7,7 @@
 #include "transit_parse.h"
 #include "vienna_time.h"
 #include "ambient_calc.h"
+#include "mdi_icons.h"
 
 static int g_failures;
 static int g_checks;
@@ -245,8 +246,10 @@ typedef struct {
     bool dest_ascii_ok;
 } oebb_collect_t;
 
-static void oebb_collect(void *ctx, const char *product, const char *dest, int64_t when, bool realtime)
+static void oebb_collect(void *ctx, const char *product, const char *dest, int64_t when, bool realtime,
+                         int vehicle)
 {
+    CHECK(vehicle == OEBB_VEHICLE_UNKNOWN);  // stboard has no remarks
     oebb_collect_t *c = ctx;
     if (strncmp(product, "S ", 2) == 0) {
         if (c->s_bahn == 0) {
@@ -318,14 +321,18 @@ static void test_oebb(const char *fixtures)
 
 typedef struct {
     int total, sbahn, rex, other, realtime;
+    int doppelstock, desiro;
     int64_t first;
     char first_line[16];
     char first_dest[96];
 } mgate_collect_t;
 
-static void mgate_collect(void *ctx, const char *product, const char *dest, int64_t when, bool realtime)
+static void mgate_collect(void *ctx, const char *product, const char *dest, int64_t when, bool realtime,
+                          int vehicle)
 {
     mgate_collect_t *c = ctx;
+    c->doppelstock += vehicle == OEBB_VEHICLE_CITYJET_DOPPELSTOCK;
+    c->desiro += vehicle == OEBB_VEHICLE_CITYJET_DESIRO;
     if (c->total == 0) {
         c->first = when;
         snprintf(c->first_line, sizeof(c->first_line), "%s", product);
@@ -354,6 +361,9 @@ static void test_oebb_mgate(const char *fixtures)
     CHECK(n == 20);
     CHECK(c.sbahn > 0 && c.rex > 0);
     CHECK(c.realtime == 18);  // captured 2026-11-29 10:42: 18 of 20 with dTimeR
+    // Train type from the remarks: "HD" Ruhezone = double-deck Cityjet, else Desiro ML.
+    printf("  OEBB mgate north: %d double-deck Cityjet, %d Cityjet Desiro ML\n", c.doppelstock, c.desiro);
+    CHECK(c.doppelstock == 2 && c.desiro == 18);
     CHECK(strcmp(c.first_line, "S 1") == 0);
     CHECK(strcmp(c.first_dest, "Wien Floridsdorf") == 0);
     CHECK_EQ_I64(c.first, vt_utc_from_civil(2026, 11, 29, 9, 44, 0));  // 10:44 CET
@@ -435,6 +445,19 @@ static void test_ambient(void)
     CHECK(ambient_brightness_step(10, 12, 3) == 12);
 }
 
+static void test_mdi(void)
+{
+    // Icon names as typed in Home Assistant, with and without the "mdi:" prefix.
+    CHECK(mdi_codepoint("mdi:lightbulb") == 0xF0335);
+    CHECK(mdi_codepoint("lightbulb") == 0xF0335);
+    CHECK(mdi_codepoint("mdi:ab-testing") == 0xF01C9);  // first entry
+    CHECK(mdi_codepoint("mdi:zodiac-virgo") != 0);       // last entry
+    CHECK(mdi_codepoint("mdi:help-circle-outline") != 0);  // shown for unknown names
+    CHECK(mdi_codepoint("mdi:no-such-icon") == 0);
+    CHECK(mdi_codepoint("") == 0);
+    CHECK(mdi_codepoint(NULL) == 0);
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "test/fixtures";
@@ -444,6 +467,7 @@ int main(int argc, char **argv)
     test_oebb(fixtures);
     test_oebb_mgate(fixtures);
     test_ambient();
+    test_mdi();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

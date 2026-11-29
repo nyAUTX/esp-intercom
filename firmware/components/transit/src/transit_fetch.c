@@ -217,7 +217,8 @@ typedef struct {
 static int s_oebb_count;     // departures in the last update (all products), for the log
 static int s_oebb_realtime;  // ... of which with live data
 
-static void oebb_on_dep(void *ctx, const char *product, const char *dest, int64_t when, bool realtime)
+static void oebb_on_dep(void *ctx, const char *product, const char *dest, int64_t when, bool realtime,
+                        int vehicle)
 {
     const oebb_ctx_t *c = ctx;
     s_oebb_count++;
@@ -231,7 +232,10 @@ static void oebb_on_dep(void *ctx, const char *product, const char *dest, int64_
             if (cfg->dir[d].oebb_via && strcmp(cfg->dir[d].oebb_via, c->via) == 0) {
                 char line[BOARD_LINE_LEN];
                 board_short_line(product, line, sizeof(line));
-                board_dir_add(&s_tmp[r].dir[d], when, realtime, line, dest, -1);  // ÖBB: no low-floor info
+                board_dep_t *dep = board_dir_add(&s_tmp[r].dir[d], when, realtime, line, dest, -1);
+                if (dep) {
+                    dep->vehicle = (uint8_t)vehicle;  // shown in the long-press overview
+                }
             }
         }
     }

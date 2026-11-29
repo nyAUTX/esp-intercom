@@ -64,11 +64,12 @@ Configured in `components/transit/src/board_config.c`:
 - Stop: Praterstern.
 - Rows: U2, U1, O (Wiener Linien), S-Bahn + REX (ÖBB).
 - Each row has a default direction and an opposite one; tapping a row switches direction for 30 min (or until tapped again). If the default direction has no departures, the other one is shown until it does.
-- Row text: Wiener Linien rows show the next train's destination, in yellow if it ends before the terminus. The S-Bahn shows "Meidling" / "Floridsdorf"; airport trains (S7, REX 7) get an aeroplane icon.
+- Row text: Wiener Linien rows show the next train's destination (also when it ends before the terminus, e.g. Aspernstraße). The S-Bahn shows "Meidling" / "Floridsdorf"; airport trains (S7, REX 7) get an aeroplane icon.
 - Under each time: line = accessible vehicle, dot = not (`foldingRamp` for U-Bahn, `barrierFree` otherwise). Not shown for tram O or ÖBB. Green icon = live time; `*` (alternating) = departing now.
-- Holding a row opens an overview of the next 12 departures with destination (S-Bahn/REX also with the line), including ones under 5 min (grey).
+- Holding a row opens an overview of the next 12 departures with destination (S-Bahn/REX also with the line), including ones under 5 min (grey). It updates live and closes on a tap or after 30 minutes.
+- In the S-Bahn overview a train icon shows the type: double-deck Cityjet if the ÖBB remarks list a "Ruhezone" (code `HD`), otherwise Cityjet Desiro ML. Can be switched off in Settings → "Zugtyp-Symbole". Images: `components/ui/assets/cityjet_*.png`, converted with `tools/png_to_lvgl.py`.
 - On the home screen, departures less than 5 minutes away are hidden.
-- Hold the clock/date line to open the settings (Wi-Fi).
+- Hold the clock/date line to open the settings: brightness, train icons, "Verbindungen" (Wi-Fi, Home Assistant), info.
 - Data: Wiener Linien in **one** request for all rows and both directions every 15 s; ÖBB one request per direction (2) every 40 s. Switching direction never triggers a request.
 - ÖBB source: HAFAS `mgate` (JSON). A departure with a real-time time (`dTimeR`) is live (green icon), also when on time; without `dTimeR` it is timetable-only. Needs the client ID of ÖBB's web timetable (menuconfig → Departures (ÖBB)). If mgate fails, `stboard.exe` is used automatically (no key, but it only marks delayed trains as live).
 
@@ -76,7 +77,7 @@ Configured in `components/transit/src/board_config.c`:
 
 - **Open door** (door icon): one tap sends a door-opener pulse (`FERMAX_DOOR_PULSE_DEFAULT_MS`, hard cap `FERMAX_DOOR_PULSE_MAX_MS`); the button is green for 2 s.
 - **Doorbell** (bell / crossed-out bell): tap to mute or unmute the Fermax buzzer; blue = on, red = muted. The setting is saved in NVS.
-- Settings → **Helligkeit**: slider 5–100 % (0 % would be PWM duty 0), saved in NVS and applied at start-up.
+- Settings → **Helligkeit**: slider 0–100 % (0 % = backlight off), saved in NVS and applied at start-up.
 
 ## Light sensor (optional)
 
@@ -99,17 +100,28 @@ Set the broker on the device: hold the clock → Settings → **Home Assistant �
 |---|---|---|
 | Tür öffnen | button | sends one door-opener pulse; can be disabled in menuconfig (`HA_MQTT_DOOR_ENABLE`) |
 | Klingel | switch | mute/unmute the bell, synced with the button on the screen |
-| Helligkeit | number 1–100 % | sets the brightness manually (switches automatic off) |
+| Helligkeit | number 0–100 % | sets the brightness manually (switches automatic off) |
 | Automatische Helligkeit | switch | only with light sensor |
 | Umgebungslicht | sensor (lx) | only with light sensor; sent on >10 % change, at least every minute |
-| Taste 1–3 Beschriftung | text | label of the three buttons on the home screen (max. 16 characters, saved on the device) |
+| Taste 1–3 Beschriftung | text (configuration) | label of the three buttons on the home screen (max. 16 characters, saved on the device; empty = icon only) |
+| Taste 1–3 Symbol | text (configuration) | icon of the button, as in Home Assistant: `mdi:lightbulb`, `mdi:garage`, `mdi:blinds` … (all ~7400 [Material Design Icons](https://pictogrammers.com/library/mdi/); empty = no icon; unknown name = question mark) |
+| Chip-Temperatur | sensor (°C, diagnostic) | ESP32-P4 internal sensor, every minute. Measures the chip, which runs warmer than the room |
+| WLAN-Signal | sensor (dBm, diagnostic) | every minute |
 | Taste 1–3 | device trigger | "Taste N gedrückt": use it as an automation trigger |
 
 Topics live under `esp-intercom/intercom_<mac>/…`, availability under `…/status` (last will `offline`). When Home Assistant restarts, the device announces itself again.
 
 **Security:** anyone who can publish to the broker can open the door. Use broker authentication (the Mosquitto add-on requires it by default) or turn `HA_MQTT_DOOR_ENABLE` off.
 
-On the home screen, the three buttons flash green when the press reached Home Assistant and red when MQTT is not connected.
+On the home screen, the three buttons are square tiles: icon above the label, a bigger icon without label, or only the label. They flash green when the press was sent to Home Assistant and red when MQTT is not connected.
+
+State changes made on the device (bell, brightness, labels) are sent right away by a small sender task, so the LVGL task never waits for the network.
+
+## Wi-Fi notes
+
+- The ESP32-C6 is **2.4 GHz only**. It runs without power saving, on 802.11b/g/n with 20 MHz channels (`esp-intercom → Connect without Wi-Fi 6`, default on).
+- The log shows the access point on connect (`channel, RSSI, 11n, power save off`); each network search in Settings logs all access points with their channel (searches time out after 10 s). Settings shows the signal strength; Home Assistant gets it every minute.
+- If departures and MQTT keep timing out despite a good signal, the 2.4 GHz network itself is the problem: e.g. a repeater with a weak link to the main router, or a crowded channel. Check with a phone on the same 2.4 GHz network.
 
 ## Memory
 

@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Bell (doorbell on), drawn for this project. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
-  <circle style="fill:#FFFFFF;" cx="24" cy="7" r="3"/>
-  <path style="fill:#FFFFFF;" d="M24 8 C16.5 8 12.5 13.5 12.5 20.5 L12.5 29 L8 34.5 L8 37 L40 37 L40 34.5 L35.5 29 L35.5 20.5 C35.5 13.5 31.5 8 24 8 Z"/>
-  <circle style="fill:#FFFFFF;" cx="24" cy="40.5" r="4"/>
-</svg>

@@ -55,6 +55,27 @@ static void heap_monitor_task(void *arg)
 }
 #endif
 
+// Once a minute: chip temperature and Wi-Fi signal to the log and to Home Assistant.
+static void sysmon_task(void *arg)
+{
+    vTaskDelay(pdMS_TO_TICKS(10000));
+    for (;;) {
+        float temp;
+        int rssi;
+        const bool have_temp = ambient_chip_temp(&temp);
+        const bool have_rssi = net_get_rssi(&rssi);
+        if (have_temp) {
+            ha_mqtt_report_temperature(temp);
+        }
+        if (have_rssi) {
+            ha_mqtt_report_rssi(rssi);
+        }
+        ESP_LOGI(TAG, "chip %.1f °C, Wi-Fi %d dBm, MQTT %s", have_temp ? temp : 0.0f, have_rssi ? rssi : 0,
+                 ha_mqtt_state() == HA_STATE_CONNECTED ? "connected" : "not connected");
+        vTaskDelay(pdMS_TO_TICKS(60000));
+    }
+}
+
 void app_main(void)
 {
     heap_log("boot");
@@ -93,6 +114,7 @@ void app_main(void)
 
     // 6. Home Assistant over MQTT (optional; reconnects on its own).
     ha_mqtt_start(ui_ha_callbacks(), ambient_present());
+    xTaskCreate(sysmon_task, "sysmon", 3072, NULL, 1, NULL);
 
 #if CONFIG_INTERCOM_HEAP_MONITOR
     xTaskCreate(heap_monitor_task, "heapmon", 3072, NULL, 1, NULL);

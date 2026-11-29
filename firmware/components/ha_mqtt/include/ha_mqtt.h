@@ -2,22 +2,25 @@
 // Home Assistant integration over MQTT (MQTT discovery).
 //
 // Entities: door button, doorbell switch, display brightness (number), automatic
-// brightness (switch, with light sensor), illuminance (sensor), 3 device triggers for the
-// on-screen buttons and their labels (text). Commands arrive through callbacks, which are
-// called from the MQTT task (take the display lock before touching LVGL).
+// brightness (switch, with light sensor), illuminance (sensor), chip temperature and Wi-Fi
+// signal (diagnostic sensors), 3 device triggers for the on-screen buttons with their labels
+// and icons (text). Commands arrive through callbacks, which are called from the MQTT task
+// (queue them to the LVGL task instead of touching LVGL there).
 
 #include <stdbool.h>
 #include "esp_err.h"
 
 #define HA_BUTTON_COUNT 3
 #define HA_LABEL_MAX    16
+#define HA_ICON_MAX     48   // "mdi:..." icon name
 
 typedef struct {
     void (*door_open)(void);
     void (*bell_set)(bool on);
-    void (*brightness_set)(int pct);        // 1..100, manual brightness
+    void (*brightness_set)(int pct);        // 0..100, manual brightness
     void (*auto_brightness_set)(bool on);
     void (*label_set)(int index, const char *text);  // index 0..HA_BUTTON_COUNT-1
+    void (*icon_set)(int index, const char *icon);   // "mdi:lightbulb" or "" (no icon)
 } ha_callbacks_t;
 
 typedef enum {
@@ -48,11 +51,15 @@ const char *ha_mqtt_user(void);
 esp_err_t ha_mqtt_configure(const char *uri, const char *user, const char *password);
 
 // State reports (cached and re-sent after every (re)connect / Home Assistant restart).
+// Non-blocking: safe to call from the LVGL task.
 void ha_mqtt_report_bell(bool on);
 void ha_mqtt_report_brightness(int pct);
 void ha_mqtt_report_auto_brightness(bool on);
 void ha_mqtt_report_label(int index, const char *text);
-void ha_mqtt_report_lux(float lux);     // throttled internally
+void ha_mqtt_report_icon(int index, const char *icon);
+void ha_mqtt_report_lux(float lux);          // throttled internally
+void ha_mqtt_report_temperature(float celsius);
+void ha_mqtt_report_rssi(int dbm);
 
 /** An on-screen button was pressed (fires the Home Assistant device trigger). */
 void ha_mqtt_button_pressed(int index);

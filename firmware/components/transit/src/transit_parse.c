@@ -255,7 +255,7 @@ int oebb_parse_stboard(const char *body, size_t len, oebb_dep_cb_t cb, void *ctx
 
         char dest_clean[96];
         oebb_clean_text(dest ? dest : "", dest ? strlen(dest) : 0, dest_clean, sizeof(dest_clean));
-        cb(ctx, product, dest_clean, when, realtime);
+        cb(ctx, product, dest_clean, when, realtime, OEBB_VEHICLE_UNKNOWN);  // no remarks here
         count++;
     }
     cJSON_Delete(root);
@@ -309,6 +309,7 @@ int oebb_parse_mgate(const char *json, size_t len, oebb_dep_cb_t cb, void *ctx)
         return -1;
     }
     const cJSON *prods = PATH(res, "common", "prodL");
+    const cJSON *remarks = PATH(res, "common", "remL");
     const cJSON *journeys = cJSON_GetObjectItemCaseSensitive(res, "jnyL");
     if (!cJSON_IsArray(journeys)) {
         cJSON_Delete(root);
@@ -346,7 +347,21 @@ int oebb_parse_mgate(const char *json, size_t len, oebb_dep_cb_t cb, void *ctx)
         const char *dest = str_item(j, "dirTxt");
         char dest_clean[96];
         oebb_clean_text(dest ? dest : "", dest ? strlen(dest) : 0, dest_clean, sizeof(dest_clean));
-        cb(ctx, product, dest_clean, when, realtime);
+        // Train type from the remarks: "HD" (Ruhezone, quiet zone) only exists in the
+        // double-deck Cityjet; every other S-Bahn/REX here is a Cityjet Desiro ML.
+        bool quiet_zone = false;
+        const cJSON *msg;
+        cJSON_ArrayForEach(msg, cJSON_GetObjectItemCaseSensitive(j, "msgL")) {
+            const char *type = str_item(msg, "type");
+            const cJSON *rem_x = cJSON_GetObjectItemCaseSensitive(msg, "remX");
+            if (type == NULL || strcmp(type, "REM") != 0 || !cJSON_IsNumber(rem_x)) {
+                continue;
+            }
+            const char *code = str_item(cJSON_GetArrayItem(remarks, rem_x->valueint), "code");
+            quiet_zone |= code != NULL && strcmp(code, "HD") == 0;
+        }
+        cb(ctx, product, dest_clean, when, realtime,
+           quiet_zone ? OEBB_VEHICLE_CITYJET_DOPPELSTOCK : OEBB_VEHICLE_CITYJET_DESIRO);
         count++;
     }
     cJSON_Delete(root);

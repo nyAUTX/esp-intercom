@@ -42,6 +42,9 @@ esp_err_t net_start(void);
 /** Snapshot of the current connection state (thread-safe). */
 net_status_t net_get_status(void);
 
+/** Signal strength of the current access point in dBm; false if not connected. */
+bool net_get_rssi(int *rssi);
+
 /** True once SNTP has set the clock at least once. */
 bool net_time_synced(void);
 

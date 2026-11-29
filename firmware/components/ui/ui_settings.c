@@ -1,7 +1,12 @@
-// Settings screen: Wi-Fi setup (scan, pick a network, enter the password) and
-// data source information. Everything here runs in the LVGL task; the Wi-Fi
-// scan runs in its own task inside the net component and is polled.
+// Settings, in pages that never scroll (scrolling a whole page redraws the full screen per
+// frame, which is slow in software):
+//   main page:    brightness (slider + automatic), menu "Verbindungen" and "Info"
+//   Verbindungen: Wi-Fi (status, scan, network list - only the list scrolls) and Home Assistant
+//   Info:         popup
+// Everything here runs in the LVGL task; the Wi-Fi scan runs in its own task inside the net
+// component and is polled.
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include "lvgl.h"
@@ -14,8 +19,11 @@
 #include "ambient.h"
 #include "ha_mqtt.h"
 
-static lv_obj_t *s_scr;
+static lv_obj_t *s_scr;           // main settings page
+static lv_obj_t *s_conn;          // "Verbindungen" page
 static lv_obj_t *s_home;
+static lv_obj_t *s_conn_summary;  // main page: one-line Wi-Fi / Home Assistant state
+static lv_obj_t *s_info;          // info popup (top layer), NULL when closed
 static lv_obj_t *s_wifi_status;
 static lv_obj_t *s_scan_btn;
 static lv_obj_t *s_scan_info;
@@ -388,6 +396,24 @@ static void on_scan_clicked(lv_event_t *e)
 // Status refresh
 // --------------------------------------------------------------------------
 
+// Status labels are refreshed every 500 ms. Only touch them when text or colour really
+// changes: every update re-lays out the (scrollable) page, which made scrolling stutter.
+static void status_set(lv_obj_t *label, uint32_t color, const char *fmt, ...)
+{
+    char text[192];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof(text), fmt, ap);
+    va_end(ap);
+    if (strcmp(lv_label_get_text(label), text) != 0) {
+        lv_label_set_text(label, text);
+    }
+    const lv_color_t c = lv_color_hex(color);
+    if (!lv_color_eq(lv_obj_get_style_text_color(label, 0), c)) {
+        lv_obj_set_style_text_color(label, c, 0);
+    }
+}
+
 static void refresh_status(void)
 {
     const net_status_t st = net_get_status();
@@ -396,28 +422,42 @@ static void refresh_status(void)
 
     switch (st.state) {
     case NET_STATE_UNCONFIGURED:
-        lv_label_set_text(s_wifi_status, "Kein WLAN eingerichtet. Netzwerk unten auswählen.");
-        lv_obj_set_style_text_color(s_wifi_status, lv_color_hex(COLOR_MUTED), 0);
+        status_set(s_wifi_status, COLOR_MUTED, "Kein WLAN eingerichtet. Netzwerk unten auswählen.");
         break;
     case NET_STATE_CONNECTING:
         if (st.failed_attempts > 0 && net_reason_is_auth_failure(st.last_reason)) {
-            lv_label_set_text_fmt(s_wifi_status, "Verbindung zu \"%s\" fehlgeschlagen. Passwort prüfen.", ssid);
-            lv_obj_set_style_text_color(s_wifi_status, lv_color_hex(COLOR_ERROR), 0);
+            status_set(s_wifi_status, COLOR_ERROR, "Verbindung zu \"%s\" fehlgeschlagen. Passwort prüfen.", ssid);
         } else if (st.failed_attempts > 2) {
-            lv_label_set_text_fmt(s_wifi_status, "\"%s\" nicht erreichbar (Grund %d). Neuer Versuch …",
+            status_set(s_wifi_status, COLOR_FLIPPED, "\"%s\" nicht erreichbar (Grund %d). Neuer Versuch …",
                                   ssid, st.last_reason);
-            lv_obj_set_style_text_color(s_wifi_status, lv_color_hex(COLOR_FLIPPED), 0);
         } else {
-            lv_label_set_text_fmt(s_wifi_status, "Verbinde mit \"%s\" …", ssid);
-            lv_obj_set_style_text_color(s_wifi_status, lv_color_hex(COLOR_TEXT), 0);
+            status_set(s_wifi_status, COLOR_TEXT, "Verbinde mit \"%s\" …", ssid);
         }
         break;
     case NET_STATE_CONNECTED: {
+        // Signal and chip temperature: read every 5 s (the RSSI is an RPC to the ESP32-C6).
+        static int64_t diag_at;
+        static int rssi;
+        static bool have_rssi, have_temp;
+        static float temp;
+        if (lv_screen_active() == s_conn && (diag_at == 0 || esp_timer_get_time() - diag_at > 5000000)) {
+            diag_at = esp_timer_get_time();
+            have_rssi = net_get_rssi(&rssi);
+            have_temp = ambient_chip_temp(&temp);
+        }
+        char diag[64] = "";
+        if (have_rssi) {
+            snprintf(diag, sizeof(diag), "\nSignal %d dBm (%s)", rssi,
+                     rssi >= -60 ? "gut" : rssi >= -70 ? "mittel" : "schwach");
+        }
+        if (have_temp) {
+            const size_t n = strlen(diag);
+            snprintf(diag + n, sizeof(diag) - n, "%sChip %.0f °C", have_rssi ? " · " : "\n", temp);
+        }
         ip4_addr_t ip = { .addr = st.ip };
         char buf[16];
-        lv_label_set_text_fmt(s_wifi_status, "Verbunden mit \"%s\"\nIP-Adresse %s", ssid,
-                              ip4addr_ntoa_r(&ip, buf, sizeof(buf)));
-        lv_obj_set_style_text_color(s_wifi_status, lv_color_hex(COLOR_REALTIME), 0);
+        status_set(s_wifi_status, COLOR_REALTIME, "Verbunden mit \"%s\"\nIP-Adresse %s%s", ssid,
+                              ip4addr_ntoa_r(&ip, buf, sizeof(buf)), diag);
         break;
     }
     }
@@ -425,18 +465,26 @@ static void refresh_status(void)
     if (s_ha_status) {
         switch (ha_mqtt_state()) {
         case HA_STATE_DISABLED:
-            lv_label_set_text(s_ha_status, "Nicht eingerichtet.");
-            lv_obj_set_style_text_color(s_ha_status, lv_color_hex(COLOR_MUTED), 0);
+            status_set(s_ha_status, COLOR_MUTED, "Nicht eingerichtet.");
             break;
         case HA_STATE_CONNECTING:
-            lv_label_set_text_fmt(s_ha_status, "Verbinde mit %s ...", ha_mqtt_broker());
-            lv_obj_set_style_text_color(s_ha_status, lv_color_hex(COLOR_TEXT), 0);
+            status_set(s_ha_status, COLOR_TEXT, "Verbinde mit %s ...", ha_mqtt_broker());
             break;
         case HA_STATE_CONNECTED:
-            lv_label_set_text_fmt(s_ha_status, "Verbunden mit %s", ha_mqtt_broker());
-            lv_obj_set_style_text_color(s_ha_status, lv_color_hex(COLOR_REALTIME), 0);
+            status_set(s_ha_status, COLOR_REALTIME, "Verbunden mit %s", ha_mqtt_broker());
             break;
         }
+    }
+
+    if (s_conn_summary) {
+        const ha_state_t ha = ha_mqtt_state();
+        const char *wifi_txt = st.state == NET_STATE_CONNECTED    ? "verbunden"
+                               : st.state == NET_STATE_CONNECTING ? "verbinde …"
+                                                                  : "nicht eingerichtet";
+        const char *ha_txt = ha == HA_STATE_CONNECTED    ? "verbunden"
+                             : ha == HA_STATE_CONNECTING ? "verbinde …"
+                                                         : "aus";
+        status_set(s_conn_summary, COLOR_MUTED, "WLAN %s · Home Assistant %s", wifi_txt, ha_txt);
     }
 
     const net_scan_state_t scan = net_scan_get(NULL, 0, NULL);
@@ -459,11 +507,11 @@ static void timer_cb(lv_timer_t *t)
 }
 
 // --------------------------------------------------------------------------
-// Brightness: manual (slider 1..100 %) or automatic from the VEML7700 light sensor.
+// Brightness: manual (slider 0..100 %) or automatic from the VEML7700 light sensor.
 // Saved in NVS, reported to Home Assistant.
 // --------------------------------------------------------------------------
 
-#define BL_MIN_PCT   1   // 1 % instead of 0 % (PWM off): the slider stays findable
+#define BL_MIN_PCT   0   // 0 % = backlight PWM off (screen dark; touch still works)
 #define BL_AUTO_STEP 3   // max change per second in automatic mode (no flicker)
 
 static lv_obj_t *s_bl_slider;
@@ -591,101 +639,191 @@ static void on_brightness_auto(lv_event_t *e)
 }
 
 // --------------------------------------------------------------------------
-// Screen
+// Train type icons in the S-Bahn overview (on/off, saved in NVS)
 // --------------------------------------------------------------------------
 
-static void on_back_clicked(lv_event_t *e)
+static int s_train_icons = -1;  // -1 = not loaded yet
+
+bool ui_train_icons_enabled(void)
 {
-    dialog_close();
-    lv_timer_pause(s_timer);
-    lv_screen_load(s_home);
+    if (s_train_icons < 0) {
+        uint8_t v = 1;  // default: on
+        nvs_handle_t h;
+        if (nvs_open("ui", NVS_READONLY, &h) == ESP_OK) {
+            nvs_get_u8(h, "trainico", &v);
+            nvs_close(h);
+        }
+        s_train_icons = v ? 1 : 0;
+    }
+    return s_train_icons == 1;
 }
 
-static void build(void)
+static void on_train_icons_switch(lv_event_t *e)
 {
-    s_scr = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(s_scr, lv_color_hex(COLOR_BG), 0);
-    lv_obj_set_style_text_color(s_scr, lv_color_hex(COLOR_TEXT), 0);
-    lv_obj_set_style_pad_all(s_scr, 24, 0);
-    lv_obj_set_style_pad_row(s_scr, 20, 0);
-    lv_obj_set_flex_flow(s_scr, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(s_scr, LV_OBJ_FLAG_SCROLLABLE);
+    s_train_icons = lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED) ? 1 : 0;
+    nvs_handle_t h;
+    if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "trainico", (uint8_t)s_train_icons);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
 
-    // Header: back button + title.
-    lv_obj_t *header = lv_obj_create(s_scr);
-    lv_obj_set_size(header, lv_pct(100), LV_SIZE_CONTENT);
-    lv_obj_remove_flag(header, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_opa(header, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(header, 0, 0);
-    lv_obj_set_style_pad_all(header, 0, 0);
-    lv_obj_set_style_pad_column(header, 20, 0);
-    lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+// --------------------------------------------------------------------------
+// Pages
+// --------------------------------------------------------------------------
 
+static lv_obj_t *plain_row(lv_obj_t *parent)
+{
+    lv_obj_t *row = lv_obj_create(parent);
+    lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(row, 0, 0);
+    lv_obj_set_style_pad_all(row, 0, 0);
+    lv_obj_set_style_pad_column(row, 20, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    return row;
+}
+
+/** A settings page: fixed (non-scrolling) column with a back button and a title. */
+static lv_obj_t *page_create(const char *title, lv_event_cb_t on_back)
+{
+    lv_obj_t *page = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(page, lv_color_hex(COLOR_BG), 0);
+    lv_obj_set_style_text_color(page, lv_color_hex(COLOR_TEXT), 0);
+    lv_obj_set_style_pad_all(page, 24, 0);
+    lv_obj_set_style_pad_row(page, 20, 0);
+    lv_obj_set_flex_flow(page, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(page, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *header = plain_row(page);
     lv_obj_t *back = lv_button_create(header);
     lv_obj_set_size(back, 96, 84);
     lv_obj_set_style_bg_color(back, lv_color_hex(COLOR_ROW), 0);
     lv_obj_set_style_radius(back, 16, 0);
     lv_obj_set_style_shadow_width(back, 0, 0);
-    lv_obj_add_event_cb(back, on_back_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
     lv_obj_t *arrow = label(back, &lv_font_montserrat_32, COLOR_TEXT, LV_SYMBOL_LEFT);
     lv_obj_center(arrow);
-    label(header, g_ui_font.title, COLOR_TEXT, "Einstellungen");
+    label(header, g_ui_font.title, COLOR_TEXT, title);
+    return page;
+}
 
-    // Wi-Fi card.
-    lv_obj_t *wifi = card(s_scr);
-    lv_obj_set_flex_grow(wifi, 1);
-    label(wifi, g_ui_font.body, COLOR_MUTED, "WLAN");
-    s_wifi_status = label(wifi, g_ui_font.body, COLOR_TEXT, "");
-    lv_obj_set_width(s_wifi_status, lv_pct(100));
-    lv_label_set_long_mode(s_wifi_status, LV_LABEL_LONG_MODE_WRAP);
+/** Menu entry: title, optional subtitle, arrow on the right. Returns the subtitle label. */
+static lv_obj_t *menu_entry(lv_obj_t *parent, const char *title, const char *subtitle, lv_event_cb_t cb)
+{
+    lv_obj_t *item = lv_obj_create(parent);
+    lv_obj_set_size(item, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_remove_flag(item, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(item, lv_color_hex(COLOR_ROW), 0);
+    lv_obj_set_style_bg_color(item, lv_color_hex(COLOR_ROW_PRESS), LV_STATE_PRESSED);
+    lv_obj_set_style_border_width(item, 0, 0);
+    lv_obj_set_style_radius(item, 18, 0);
+    lv_obj_set_style_pad_all(item, 24, 0);
+    lv_obj_set_style_pad_column(item, 16, 0);
+    lv_obj_set_flex_flow(item, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(item, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_event_cb(item, cb, LV_EVENT_CLICKED, NULL);
 
-    lv_obj_t *scan_row = lv_obj_create(wifi);
-    lv_obj_set_size(scan_row, lv_pct(100), LV_SIZE_CONTENT);
-    lv_obj_remove_flag(scan_row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_opa(scan_row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(scan_row, 0, 0);
-    lv_obj_set_style_pad_all(scan_row, 0, 0);
-    lv_obj_set_style_pad_column(scan_row, 20, 0);
-    lv_obj_set_flex_flow(scan_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(scan_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    s_scan_btn = button(scan_row, "Netzwerke suchen", COLOR_ACCENT, on_scan_clicked);
-    s_spinner = lv_spinner_create(scan_row);
-    lv_obj_set_size(s_spinner, 56, 56);
-    lv_obj_add_flag(s_spinner, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t *texts = lv_obj_create(item);
+    lv_obj_set_height(texts, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(texts, 1);
+    lv_obj_remove_flag(texts, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(texts, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_opa(texts, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(texts, 0, 0);
+    lv_obj_set_style_pad_all(texts, 0, 0);
+    lv_obj_set_style_pad_row(texts, 6, 0);
+    lv_obj_set_flex_flow(texts, LV_FLEX_FLOW_COLUMN);
+    label(texts, g_ui_font.body, COLOR_TEXT, title);
+    lv_obj_t *sub = label(texts, g_ui_font.small, COLOR_MUTED, subtitle);
+    lv_obj_set_width(sub, lv_pct(100));
+    lv_label_set_long_mode(sub, LV_LABEL_LONG_MODE_WRAP);
 
-    s_scan_info = label(wifi, g_ui_font.small, COLOR_MUTED, "");
+    label(item, &lv_font_montserrat_32, COLOR_MUTED, LV_SYMBOL_RIGHT);
+    return sub;
+}
 
-    s_list = lv_obj_create(wifi);
-    lv_obj_set_width(s_list, lv_pct(100));
-    lv_obj_set_flex_grow(s_list, 1);
-    lv_obj_set_style_bg_opa(s_list, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(s_list, 0, 0);
-    lv_obj_set_style_pad_all(s_list, 0, 0);
-    lv_obj_set_style_pad_row(s_list, 10, 0);
-    lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scroll_dir(s_list, LV_DIR_VER);  // the only scrollable part of the screen
+// ---- Info popup ----
 
-    // Info card.
-    lv_obj_t *info = card(s_scr);
-    label(info, g_ui_font.body, COLOR_MUTED, "Info");
-    lv_obj_t *src = label(info, g_ui_font.small, COLOR_TEXT,
-                          "Abfahrtsdaten: Wiener Linien (Open Data, CC BY 4.0) und ÖBB.\n"
-                          "Zeile auf der Startseite antippen: Gegenrichtung.\n"
+static void info_close(void)
+{
+    if (s_info) {
+        lv_obj_delete_async(s_info);  // may run inside an event of the popup itself
+        s_info = NULL;
+    }
+}
+
+static void on_info_close(lv_event_t *e)
+{
+    info_close();
+}
+
+static void on_info_clicked(lv_event_t *e)
+{
+    info_close();
+    s_info = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_info, lv_pct(100), lv_pct(100));
+    lv_obj_remove_flag(s_info, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(s_info, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(s_info, LV_OPA_70, 0);
+    lv_obj_set_style_border_width(s_info, 0, 0);
+    lv_obj_set_style_radius(s_info, 0, 0);
+    lv_obj_set_style_text_color(s_info, lv_color_hex(COLOR_TEXT), 0);
+    lv_obj_add_event_cb(s_info, on_info_close, LV_EVENT_CLICKED, NULL);  // tap outside: close
+
+    lv_obj_t *panel = card(s_info);
+    lv_obj_set_width(panel, 720 - 48);
+    lv_obj_center(panel);
+    label(panel, g_ui_font.title, COLOR_TEXT, "Info");
+    lv_obj_t *txt = label(panel, g_ui_font.small, COLOR_TEXT,
+                          "Zeile antippen: Gegenrichtung (für 30 Minuten).\n"
                           "Zeile gedrückt halten: die nächsten 12 Abfahrten mit Ziel.\n"
-                          "Uhrzeit gedrückt halten: diese Einstellungen.");
-    lv_obj_set_width(src, lv_pct(100));
-    lv_label_set_long_mode(src, LV_LABEL_LONG_MODE_WRAP);
+                          "Uhrzeit gedrückt halten: Einstellungen.\n\n"
+                          "Abfahrtsdaten: Wiener Linien (Open Data, CC BY 4.0) und ÖBB.\n"
+                          "Symbole: Material Design Icons (Pictogrammers, Apache 2.0).\n"
+                          "Schrift: Montserrat (SIL OFL 1.1).");
+    lv_obj_set_width(txt, lv_pct(100));
+    lv_label_set_long_mode(txt, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_t *row = plain_row(panel);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    button(row, "Schließen", COLOR_ACCENT, on_info_close);
+}
 
-    // Brightness card.
+// ---- Navigation ----
+
+static void on_main_back(lv_event_t *e)
+{
+    dialog_close();
+    info_close();
+    lv_timer_pause(s_timer);
+    lv_screen_load(s_home);
+}
+
+static void on_conn_back(lv_event_t *e)
+{
+    dialog_close();
+    lv_screen_load(s_scr);
+}
+
+static void on_conn_clicked(lv_event_t *e)
+{
+    refresh_status();
+    lv_screen_load(s_conn);
+    start_scan();  // show nearby networks right away
+}
+
+// ---- Main page ----
+
+static void build_main(void)
+{
+    s_scr = page_create("Einstellungen", on_main_back);
+
+    // Brightness card: slider and automatic switch.
     lv_obj_t *bl = card(s_scr);
-    lv_obj_t *bl_head = lv_obj_create(bl);
-    lv_obj_set_size(bl_head, lv_pct(100), LV_SIZE_CONTENT);
-    lv_obj_remove_flag(bl_head, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_opa(bl_head, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(bl_head, 0, 0);
-    lv_obj_set_style_pad_all(bl_head, 0, 0);
-    lv_obj_set_flex_flow(bl_head, LV_FLEX_FLOW_ROW);
+    lv_obj_t *bl_head = plain_row(bl);
     lv_obj_set_flex_align(bl_head, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     label(bl_head, g_ui_font.body, COLOR_MUTED, "Helligkeit");
     s_bl_value = label(bl_head, g_ui_font.body, COLOR_TEXT, "");
@@ -700,47 +838,103 @@ static void build(void)
     lv_obj_add_event_cb(s_bl_slider, on_brightness_slider, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(s_bl_slider, on_brightness_slider, LV_EVENT_RELEASED, NULL);
 
+    lv_obj_t *auto_row = plain_row(bl);
+    s_bl_auto_sw = lv_switch_create(auto_row);
+    lv_obj_set_size(s_bl_auto_sw, 96, 50);
+    lv_obj_set_style_bg_color(s_bl_auto_sw, lv_color_hex(COLOR_ACCENT), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_add_event_cb(s_bl_auto_sw, on_brightness_auto, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t *auto_lbl = label(auto_row, g_ui_font.body, COLOR_TEXT, "Automatisch");
+    lv_obj_set_flex_grow(auto_lbl, 1);
     if (ambient_present()) {
-        // Automatic brightness from the light sensor.
-        lv_obj_t *auto_row = lv_obj_create(bl);
-        lv_obj_set_size(auto_row, lv_pct(100), LV_SIZE_CONTENT);
-        lv_obj_remove_flag(auto_row, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_style_bg_opa(auto_row, LV_OPA_TRANSP, 0);
-        lv_obj_set_style_border_width(auto_row, 0, 0);
-        lv_obj_set_style_pad_all(auto_row, 0, 0);
-        lv_obj_set_style_pad_column(auto_row, 20, 0);
-        lv_obj_set_flex_flow(auto_row, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(auto_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        s_bl_auto_sw = lv_switch_create(auto_row);
-        lv_obj_set_size(s_bl_auto_sw, 96, 50);
-        lv_obj_set_style_bg_color(s_bl_auto_sw, lv_color_hex(COLOR_ACCENT), LV_PART_INDICATOR | LV_STATE_CHECKED);
-        lv_obj_add_event_cb(s_bl_auto_sw, on_brightness_auto, LV_EVENT_VALUE_CHANGED, NULL);
-        lv_obj_t *auto_lbl = label(auto_row, g_ui_font.body, COLOR_TEXT, "Automatisch");
-        lv_obj_set_flex_grow(auto_lbl, 1);
         s_bl_lux = label(auto_row, g_ui_font.small, COLOR_MUTED, "");
+    } else {
+        // Without the VEML7700 there is nothing to follow: show the switch, but greyed out.
+        lv_obj_add_state(s_bl_auto_sw, LV_STATE_DISABLED);
+        lv_obj_set_style_text_color(auto_lbl, lv_color_hex(COLOR_MUTED), 0);
+        label(auto_row, g_ui_font.small, COLOR_MUTED, "kein Lichtsensor");
     }
     bl_refresh_widgets();
 
+    // Display options.
+    lv_obj_t *disp = card(s_scr);
+    lv_obj_t *icons_row = plain_row(disp);
+    lv_obj_t *icons_sw = lv_switch_create(icons_row);
+    lv_obj_set_size(icons_sw, 96, 50);
+    lv_obj_set_style_bg_color(icons_sw, lv_color_hex(COLOR_ACCENT), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    if (ui_train_icons_enabled()) {
+        lv_obj_add_state(icons_sw, LV_STATE_CHECKED);
+    }
+    lv_obj_add_event_cb(icons_sw, on_train_icons_switch, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t *icons_txt = lv_obj_create(icons_row);
+    lv_obj_set_height(icons_txt, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(icons_txt, 1);
+    lv_obj_remove_flag(icons_txt, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_opa(icons_txt, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(icons_txt, 0, 0);
+    lv_obj_set_style_pad_all(icons_txt, 0, 0);
+    lv_obj_set_style_pad_row(icons_txt, 4, 0);
+    lv_obj_set_flex_flow(icons_txt, LV_FLEX_FLOW_COLUMN);
+    label(icons_txt, g_ui_font.body, COLOR_TEXT, "Zugtyp-Symbole");
+    lv_obj_t *icons_sub = label(icons_txt, g_ui_font.small, COLOR_MUTED, "Cityjet in der S-Bahn-Übersicht");
+    lv_obj_set_width(icons_sub, lv_pct(100));
+    lv_label_set_long_mode(icons_sub, LV_LABEL_LONG_MODE_WRAP);
+
+    // Menu.
+    s_conn_summary = menu_entry(s_scr, "Verbindungen", "", on_conn_clicked);
+    menu_entry(s_scr, "Info", "Bedienung und Datenquellen", on_info_clicked);
+}
+
+// ---- Verbindungen page ----
+
+static void build_conn(void)
+{
+    s_conn = page_create("Verbindungen", on_conn_back);
+
+    // Wi-Fi card: takes the remaining height; inside it only the network list scrolls.
+    lv_obj_t *wifi = card(s_conn);
+    lv_obj_set_flex_grow(wifi, 1);
+    label(wifi, g_ui_font.body, COLOR_MUTED, "WLAN");
+    s_wifi_status = label(wifi, g_ui_font.body, COLOR_TEXT, "");
+    lv_obj_set_width(s_wifi_status, lv_pct(100));
+    lv_label_set_long_mode(s_wifi_status, LV_LABEL_LONG_MODE_WRAP);
+
+    lv_obj_t *scan_row = plain_row(wifi);
+    s_scan_btn = button(scan_row, "Netzwerke suchen", COLOR_ACCENT, on_scan_clicked);
+    s_spinner = lv_spinner_create(scan_row);
+    lv_obj_set_size(s_spinner, 56, 56);
+    lv_obj_add_flag(s_spinner, LV_OBJ_FLAG_HIDDEN);
+
+    s_scan_info = label(wifi, g_ui_font.small, COLOR_MUTED, "");
+
+    s_list = lv_obj_create(wifi);
+    lv_obj_set_width(s_list, lv_pct(100));
+    lv_obj_set_flex_grow(s_list, 1);
+    lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
+    lv_obj_remove_flag(s_list, LV_OBJ_FLAG_SCROLL_CHAIN);  // the page itself never scrolls
+    lv_obj_set_style_bg_opa(s_list, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(s_list, 0, 0);
+    lv_obj_set_style_pad_all(s_list, 0, 0);
+    lv_obj_set_style_pad_row(s_list, 10, 0);
+    lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
+
     // Home Assistant card.
-    lv_obj_t *ha = card(s_scr);
+    lv_obj_t *ha = card(s_conn);
     label(ha, g_ui_font.body, COLOR_MUTED, "Home Assistant");
     s_ha_status = label(ha, g_ui_font.small, COLOR_TEXT, "");
     lv_obj_set_width(s_ha_status, lv_pct(100));
     lv_label_set_long_mode(s_ha_status, LV_LABEL_LONG_MODE_WRAP);
     button(ha, "Einrichten", COLOR_ACCENT, on_mqtt_setup_clicked);
-
-    s_timer = lv_timer_create(timer_cb, 500, NULL);
-    lv_timer_pause(s_timer);
 }
 
 void ui_settings_open(void)
 {
     if (s_scr == NULL) {
-        build();
+        build_main();
+        build_conn();
+        s_timer = lv_timer_create(timer_cb, 500, NULL);
     }
     s_home = lv_screen_active();
     refresh_status();
     lv_timer_resume(s_timer);
     lv_screen_load(s_scr);
-    start_scan();  // show nearby networks right away
 }

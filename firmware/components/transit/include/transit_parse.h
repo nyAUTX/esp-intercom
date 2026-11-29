@@ -19,9 +19,16 @@ typedef void (*wl_dep_cb_t)(void *ctx, int rbl, const char *line, const char *to
  */
 int wl_parse_monitor(const char *json, size_t len, wl_dep_cb_t cb, void *ctx);
 
-/** Called once per departure in an ÖBB stboard.exe response (cancelled ones skipped). */
+/** Train type, derived from the remarks of an ÖBB journey (mgate only). */
+typedef enum {
+    OEBB_VEHICLE_UNKNOWN = 0,         // not reported (stboard.exe)
+    OEBB_VEHICLE_CITYJET_DESIRO,      // no quiet zone: Cityjet Desiro ML
+    OEBB_VEHICLE_CITYJET_DOPPELSTOCK, // quiet zone ("Ruhezone"): double-deck Cityjet
+} oebb_vehicle_t;
+
+/** Called once per ÖBB departure (cancelled ones skipped). vehicle: oebb_vehicle_t. */
 typedef void (*oebb_dep_cb_t)(void *ctx, const char *product, const char *destination,
-                              int64_t when, bool realtime);
+                              int64_t when, bool realtime, int vehicle);
 
 /**
  * Parse an ÖBB stboard.exe "tickerDataOnly" response ("journeysObj = {...}",
@@ -35,6 +42,8 @@ int oebb_parse_stboard(const char *body, size_t len, oebb_dep_cb_t cb, void *ctx
  * Live data: a departure with a real-time time (stbStop.dTimeR) is reported with
  * realtime = true and that time; without dTimeR it is timetable-only (dTimeS).
  * Cancelled departures (dCncl) are skipped. product = prodL[].nameS, e.g. "S 1", "REX 2".
+ * vehicle from the journey's remarks (common.remL codes): "HD" (Ruhezone) = double-deck
+ * Cityjet, otherwise Cityjet Desiro ML.
  * Returns the number of departures reported, or -1 on an error response (err != "OK").
  */
 int oebb_parse_mgate(const char *json, size_t len, oebb_dep_cb_t cb, void *ctx);

@@ -17,3 +17,9 @@ bool ambient_present(void);
 
 /** Last measured illuminance in lux, or a negative value if unavailable. */
 float ambient_lux(void);
+
+/**
+ * Read the ESP32-P4's internal temperature sensor (the chip, not the room). Thread-safe;
+ * installs the driver on first use. False if unavailable.
+ */
+bool ambient_chip_temp(float *celsius);

@@ -1,10 +1,10 @@
 idf_component_register(
-    SRCS "ui.c" "ui_settings.c" "img_sbahn_80.c" "img_airplane_22.c"
-         "img_door_64.c" "img_bell_64.c" "img_bell_off_64.c"
+    SRCS "ui.c" "ui_settings.c" "mdi_icons.c" "img_sbahn_80.c" "img_airplane_22.c"
+         "img_door_64.c" "img_cityjet_desiro.c" "img_cityjet_doppelstock.c"
     INCLUDE_DIRS "include"
     REQUIRES ha_mqtt
     PRIV_REQUIRES net transit lwip esp_timer heap fermax_io nvs_flash ambient
-    EMBED_FILES "fonts/Montserrat-Medium.ttf")
+    EMBED_FILES "fonts/Montserrat-Medium.ttf" "fonts/materialdesignicons-webfont.ttf")
 
 # LVGL allocator that puts all LVGL memory into PSRAM (CONFIG_LV_USE_CUSTOM_MALLOC).
 # It has to live inside the LVGL library itself, because LVGL calls these functions.

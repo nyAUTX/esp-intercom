@@ -1,0 +1,4495 @@
+{
+  "ver": "1.67",
+  "lang": "deu",
+  "id": "1",
+  "err": "OK",
+  "graph": {
+    "id": "standard",
+    "index": 0
+  },
+  "subGraph": {
+    "id": "global",
+    "index": 0
+  },
+  "view": {
+    "id": "standard",
+    "index": 0,
+    "type": "WGS84"
+  },
+  "svcResL": [
+    {
+      "meth": "StationBoard",
+      "err": "OK",
+      "res": {
+        "common": {
+          "locL": [
+            {
+              "lid": "A=1@O=Wien Praterstern Bahnhof@X=16392153@Y=48219082@U=81@L=8100349@",
+              "type": "S",
+              "name": "Wien Praterstern Bahnhof",
+              "icoX": 3,
+              "extId": "8100349",
+              "state": "F",
+              "crd": {
+                "x": 16392153,
+                "y": 48219082,
+                "floor": 0
+              },
+              "pCls": 48,
+              "pRefL": [
+                1,
+                2
+              ],
+              "entry": true,
+              "msgL": [
+                {
+                  "type": "REM",
+                  "remX": 0,
+                  "sty": "I",
+                  "tagL": [
+                    "RES_LOC_H3"
+                  ],
+                  "sort": 569638912
+                }
+              ],
+              "globalIdL": [
+                {
+                  "id": "8102801",
+                  "type": "U"
+                },
+                {
+                  "id": "Nw",
+                  "type": "B"
+                }
+              ],
+              "chgTime": "000500",
+              "countryCodeL": [
+                "at"
+              ]
+            },
+            {
+              "lid": "A=1@O=Wien Floridsdorf Bahnhof@X=16400046@Y=48256387@U=81@L=8100236@",
+              "type": "S",
+              "name": "Wien Floridsdorf Bahnhof",
+              "icoX": 3,
+              "extId": "8100236",
+              "state": "F",
+              "crd": {
+                "x": 16400046,
+                "y": 48256387,
+                "floor": 0
+              },
+              "pCls": 48,
+              "entry": true,
+              "msgL": [
+                {
+                  "type": "REM",
+                  "remX": 0,
+                  "sty": "I",
+                  "tagL": [
+                    "RES_LOC_H3"
+                  ],
+                  "sort": 569638912
+                },
+                {
+                  "type": "REM",
+                  "remX": 1,
+                  "sty": "I",
+                  "tagL": [
+                    "RES_LOC_H3"
+                  ],
+                  "sort": 572260352
+                }
+              ],
+              "globalIdL": [
+                {
+                  "id": "8102806",
+                  "type": "U"
+                },
+                {
+                  "id": "F",
+                  "type": "B"
+                }
+              ],
+              "chgTime": "000500",
+              "countryCodeL": [
+                "at"
+              ]
+            },
+            {
+              "lid": "A=1@O=Marchegg Bahnhof@X=16917528@Y=48249798@U=81@L=8100466@",
+              "type": "S",
+              "name": "Marchegg Bahnhof",
+              "icoX": 15,
+              "extId": "8100466",
+              "state": "F",
+              "crd": {
+                "x": 16917528,
+                "y": 48249798,
+                "floor": 0
+              },
+              "pCls": 52,
+              "entry": true,
+              "msgL": [
+                {
+                  "type": "REM",
+                  "remX": 0,
+                  "sty": "I",
+                  "tagL": [
+                    "RES_LOC_H3"
+                  ],
+                  "sort": 569638912
+                }
+              ],
+              "globalIdL": [
+                {
+                  "id": "8102899",
+                  "type": "U"
+                },
+                {
+                  "id": "Mac",
+                  "type": "B"
+                }
+              ],
+              "chgTime": "000500",
+              "countryCodeL": [
+                "at"
+              ]
+            },
+            {
+              "lid": "A=1@O=Wolkersdorf im Weinviertel Bahnhof@X=16512681@Y=48378425@U=81@L=8101793@",
+              "type": "S",
+              "name": "Wolkersdorf im Weinviertel Bahnhof",
+              "icoX": 3,
+              "extId": "8101793",
+              "state": "F",
+              "crd": {
+                "x": 16512681,
+                "y": 48378425,
+                "floor": 0
+              },
+              "pCls": 48,
+              "entry": true,
+              "msgL": [
+                {
+                  "type": "REM",
+                  "remX": 0,
+                  "sty": "I",
+                  "tagL": [
+                    "RES_LOC_H3"
+                  ],
+                  "sort": 569638912
+                }
+              ],
+              "globalIdL": [
+                {
+                  "id": "8102869",
+                  "type": "U"
+                },
+                {
+                  "id": "Wol",
+                  "type": "B"
+                }
+              ],
+              "chgTime": "000500",
+              "countryCodeL": [
+                "at"
+              ]
+            },
+            {
+              "lid": "A=1@O=Znojmo@X=16058815@Y=48852597@U=81@L=5400121@",
+              "type": "S",
+              "name": "Znojmo",
+              "icoX": 3,
+              "extId": "5400121",
+              "state": "F",
+              "crd": {
+                "x": 16058815,
+                "y": 48852597,
+                "floor": 0
+              },
+              "pCls": 16,
+              "globalIdL": [
+                {
+                  "id": "5436955",
+                  "type": "U"
+                },
+                {
+                  "id": "54ZNOJ",
+                  "type": "B"
+                }
+              ],
+              "chgTime": "000200",
+              "countryCodeL": [
+                "cz"
+              ]
+            },
+            {
+              "lid": "A=1@O=Absdorf b.Tulln-Hippersdorf Bahnhof@X=15985760@Y=48401995@U=81@L=8100202@",
+              "type": "S",
+              "name": "Absdorf b.Tulln-Hippersdorf Bahnhof",
+              "icoX": 3,
+              "extId": "8100202",
+              "state": "F",
+              "crd": {
+                "x": 15985760,
+                "y": 48401995,
+                "floor": 0
+              },
+              "pCls": 48,
+              "entry": true,
+              "msgL": [
+                {
+                  "type": "REM",
+                  "remX": 0,
+                  "sty": "I",
+                  "tagL": [
+                    "RES_LOC_H3"
+                  ],
+                  "sort": 569638912
+                }
+              ],
+              "globalIdL": [
+                {
+                  "id": "8102423",
+                  "type": "U"
+                },
+                {
+                  "id": "Ah",
+                  "type": "B"
+                }
+              ],
+              "chgTime": "000300",
+              "countryCodeL": [
+                "at"
+              ]
+            },
+            {
+              "lid": "A=1@O=Gänserndorf Bahnhof@X=16732746@Y=48340302@U=81@L=8100245@",
+              "type": "S",
+              "name": "Gänserndorf Bahnhof",
+              "icoX": 3,
+              "extId": "8100245",
+              "state": "F",
+              "crd": {
+                "x": 16732746,
+                "y": 48340302,
+                "floor": 0
+              },
+              "pCls": 48,
+              "entry": true,
+              "msgL": [
+                {
+                  "type": "REM",
+                  "remX": 0,
+                  "sty": "I",
+                  "tagL": [
+                    "RES_LOC_H3"
+                  ],
+                  "sort": 569638912
+                }
+              ],
+              "globalIdL": [
+                {
+                  "id": "8102816",
+                  "type": "U"
+                },
+                {
+                  "id": "Gae",
+                  "type": "B"
+                }
+              ],
+              "chgTime": "000400",
+              "countryCodeL": [
+                "at"
+              ]
+            },
+            {
+              "lid": "A=1@O=Mistelbach/Zaya Bahnhof@X=16563623@Y=48565688@U=81@L=8101245@",
+              "type": "S",
+              "name": "Mistelbach/Zaya Bahnhof",
+              "icoX": 3,
+              "extId": "8101245",
+              "state": "F",
+              "crd": {
+                "x": 16563623,
+                "y": 48565688,
+                "floor": 0
+              },
+              "pCls": 48,
+              "entry": true,
+              "msgL": [
+                {
+                  "type": "REM",
+                  "remX": 0,
+                  "sty": "I",
+                  "tagL": [
+                    "RES_LOC_H3"
+                  ],
+                  "sort": 569638912
+                },
+                {
+                  "type": "REM",
+                  "remX": 1,
+                  "sty": "I",
+                  "tagL": [
+                    "RES_LOC_H3"
+                  ],
+                  "sort": 572260352
+                }
+              ],
+              "globalIdL": [
+                {
+                  "id": "8102877",
+                  "type": "U"
+                },
+                {
+                  "id": "Mb",
+                  "type": "B"
+                }
+              ],
+              "chgTime": "000400",
+              "countryCodeL": [
+                "at"
+              ]
+            },
+            {
+              "lid": "A=1@O=Hollabrunn Bahnhof@X=16072290@Y=48562955@U=81@L=8100274@",
+              "type": "S",
+              "name": "Hollabrunn Bahnhof",
+              "icoX": 3,
+              "extId": "8100274",
+              "state": "F",
+              "crd": {
+                "x": 16072290,
+                "y": 48562955,
+                "floor": 0
+              },
+              "pCls": 48,
+              "entry": true,
+              "msgL": [
+                {
+                  "type": "REM",
+                  "remX": 0,
+                  "sty": "I",
+                  "tagL": [
+                    "RES_LOC_H3"
+                  ],
+                  "sort": 569638912
+                }
+              ],
+              "globalIdL": [
+                {
+                  "id": "8102662",
+                  "type": "U"
+                },
+                {
+                  "id": "Oh",
+                  "type": "B"
+                }
+              ],
+              "chgTime": "000400",
+              "countryCodeL": [
+                "at"
+              ]
+            },
+            {
+              "lid": "A=1@O=Laa/Thaya Bahnhof@X=16402671@Y=48723710@U=81@L=8101180@",
+              "type": "S",
+              "name": "Laa/Thaya Bahnhof",
+              "icoX": 3,
+              "extId": "8101180",
+              "state": "F",
+              "crd": {
+                "x": 16402671,
+                "y": 48723710,
+                "floor": 0
+              },
+              "pCls": 48,
+              "entry": true,
+              "msgL": [
+                {
+                  "type": "REM",
+                  "remX": 0,
+                  "sty": "I",
+                  "tagL": [
+                    "RES_LOC_H3"
+                  ],
+                  "sort": 569638912
+                }
+              ],
+              "globalIdL": [
+                {
+                  "id": "8102885",
+                  "type": "U"
+                },
+                {
+                  "id": "Laa",
+                  "type": "B"
+                }
+              ],
+              "chgTime": "000500",
+              "countryCodeL": [
+                "at"
+              ]
+            },
+            {
+              "lid": "A=1@O=Unterretzbach Bahnhst@X=16008062@Y=48765141@U=81@L=8102056@",
+              "type": "S",
+              "name": "Unterretzbach Bahnhst",
+              "icoX": 3,
+              "extId": "8102056",
+              "state": "F",
+              "crd": {
+                "x": 16008062,
+                "y": 48765141,
+                "floor": 0
+              },
+              "pCls": 16,
+              "entry": true,
+              "msgL": [
+                {
+                  "type": "REM",
+                  "remX": 0,
+                  "sty": "I",
+                  "tagL": [
+                    "RES_LOC_H3"
+                  ],
+                  "sort": 569638912
+                }
+              ],
+              "globalIdL": [
+                {
+                  "id": "8102669",
+                  "type": "U"
+                },
+                {
+                  "id": "R   H1H",
+                  "type": "B"
+                }
+              ],
+              "chgTime": "000500",
+              "countryCodeL": [
+                "at"
+              ]
+            }
+          ],
+          "prodL": [
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S1:::*",
+              "name": "S 1 (Zug-Nr. 21518)",
+              "nameS": "S 1",
+              "number": "1",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 1     ",
+                "num": "21518",
+                "line": "1",
+                "lineId": "at:obb:vor|S1:",
+                "matchId": "1",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_931477",
+                "HIM_FREETEXT_931922",
+                "HIM_FREETEXT_931923",
+                "HIM_FREETEXT_931925",
+                "HIM_FREETEXT_931926"
+              ]
+            },
+            {
+              "name": "",
+              "icoX": 3,
+              "cls": 16,
+              "prodCtx": {
+                "name": ""
+              }
+            },
+            {
+              "name": "",
+              "icoX": 0,
+              "cls": 32,
+              "prodCtx": {
+                "name": ""
+              }
+            },
+            {
+              "pid": "L::4::REX::B1146449194::at:obb:vor|REX2:::*",
+              "name": "REX 2 (Zug-Nr. 23488)",
+              "nameS": "REX 2",
+              "number": "2",
+              "icoX": 3,
+              "cls": 16,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "REX 2   ",
+                "num": "23488",
+                "line": "2",
+                "lineId": "at:obb:vor|REX2:",
+                "matchId": "2",
+                "catOut": "REX     ",
+                "catOutS": "REX",
+                "catOutL": "RegionalExpress",
+                "catIn": "REX",
+                "catCode": "4",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_927764",
+                "HIM_FREETEXT_927766",
+                "HIM_FREETEXT_927768",
+                "HIM_FREETEXT_927770",
+                "HIM_FREETEXT_927772",
+                "HIM_FREETEXT_927774",
+                "HIM_FREETEXT_927776",
+                "HIM_FREETEXT_927778",
+                "HIM_FREETEXT_927780",
+                "HIM_FREETEXT_927796",
+                "HIM_FREETEXT_927800",
+                "HIM_FREETEXT_927802",
+                "HIM_FREETEXT_927804",
+                "HIM_FREETEXT_927806",
+                "HIM_FREETEXT_927808",
+                "HIM_FREETEXT_927811",
+                "HIM_FREETEXT_927813",
+                "HIM_FREETEXT_927852",
+                "HIM_FREETEXT_927867",
+                "HIM_FREETEXT_927979"
+              ]
+            },
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S1:::*",
+              "name": "S 1 (Zug-Nr. 23842)",
+              "nameS": "S 1",
+              "number": "1",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 1     ",
+                "num": "23842",
+                "line": "1",
+                "lineId": "at:obb:vor|S1:",
+                "matchId": "1",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_931477",
+                "HIM_FREETEXT_931922",
+                "HIM_FREETEXT_931923",
+                "HIM_FREETEXT_931925",
+                "HIM_FREETEXT_931926"
+              ]
+            },
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S2:::*",
+              "name": "S 2 (Zug-Nr. 23492)",
+              "nameS": "S 2",
+              "number": "2",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 2     ",
+                "num": "23492",
+                "line": "2",
+                "lineId": "at:obb:vor|S2:",
+                "matchId": "2",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927743",
+                "HIM_FREETEXT_927752",
+                "HIM_FREETEXT_927754",
+                "HIM_FREETEXT_927755",
+                "HIM_FREETEXT_927756",
+                "HIM_FREETEXT_927757",
+                "HIM_FREETEXT_927758",
+                "HIM_FREETEXT_927759",
+                "HIM_FREETEXT_927761",
+                "HIM_FREETEXT_927762",
+                "HIM_FREETEXT_927763",
+                "HIM_FREETEXT_927765",
+                "HIM_FREETEXT_927767",
+                "HIM_FREETEXT_927769",
+                "HIM_FREETEXT_927771",
+                "HIM_FREETEXT_927773",
+                "HIM_FREETEXT_927775",
+                "HIM_FREETEXT_927777",
+                "HIM_FREETEXT_927782",
+                "HIM_FREETEXT_927784",
+                "HIM_FREETEXT_927785",
+                "HIM_FREETEXT_927786",
+                "HIM_FREETEXT_927787",
+                "HIM_FREETEXT_927788",
+                "HIM_FREETEXT_927789",
+                "HIM_FREETEXT_927790",
+                "HIM_FREETEXT_927791",
+                "HIM_FREETEXT_927792",
+                "HIM_FREETEXT_927793",
+                "HIM_FREETEXT_927794",
+                "HIM_FREETEXT_927795",
+                "HIM_FREETEXT_927797",
+                "HIM_FREETEXT_927798",
+                "HIM_FREETEXT_927799",
+                "HIM_FREETEXT_927801",
+                "HIM_FREETEXT_927803",
+                "HIM_FREETEXT_927805",
+                "HIM_FREETEXT_927807",
+                "HIM_FREETEXT_927809",
+                "HIM_FREETEXT_927867",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_929785",
+                "HIM_FREETEXT_929799",
+                "HIM_FREETEXT_931477"
+              ]
+            },
+            {
+              "pid": "L::4::REX::B1146449194::at:obb:vor|REX3:::*",
+              "name": "REX 3 (Zug-Nr. 2238)",
+              "nameS": "REX 3",
+              "number": "3",
+              "icoX": 3,
+              "cls": 16,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "REX 3   ",
+                "num": "2238",
+                "line": "3",
+                "lineId": "at:obb:vor|REX3:",
+                "matchId": "3",
+                "catOut": "REX     ",
+                "catOutS": "REX",
+                "catOutL": "RegionalExpress",
+                "catIn": "REX",
+                "catCode": "4",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927836",
+                "HIM_FREETEXT_927839",
+                "HIM_FREETEXT_927840",
+                "HIM_FREETEXT_927841",
+                "HIM_FREETEXT_927842",
+                "HIM_FREETEXT_927843",
+                "HIM_FREETEXT_927845",
+                "HIM_FREETEXT_927846",
+                "HIM_FREETEXT_927848",
+                "HIM_FREETEXT_927849",
+                "HIM_FREETEXT_927850",
+                "HIM_FREETEXT_927851",
+                "HIM_FREETEXT_927853",
+                "HIM_FREETEXT_927854",
+                "HIM_FREETEXT_927855",
+                "HIM_FREETEXT_927856",
+                "HIM_FREETEXT_927857",
+                "HIM_FREETEXT_927858",
+                "HIM_FREETEXT_927859",
+                "HIM_FREETEXT_927898",
+                "HIM_FREETEXT_927899",
+                "HIM_FREETEXT_927900",
+                "HIM_FREETEXT_927912",
+                "HIM_FREETEXT_927913",
+                "HIM_FREETEXT_927914",
+                "HIM_FREETEXT_927915",
+                "HIM_FREETEXT_927917",
+                "HIM_FREETEXT_927918",
+                "HIM_FREETEXT_927919",
+                "HIM_FREETEXT_927920",
+                "HIM_FREETEXT_927921",
+                "HIM_FREETEXT_927922",
+                "HIM_FREETEXT_927923",
+                "HIM_FREETEXT_927926",
+                "HIM_FREETEXT_927927",
+                "HIM_FREETEXT_927928",
+                "HIM_FREETEXT_927930",
+                "HIM_FREETEXT_927953",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_929727",
+                "HIM_FREETEXT_929785",
+                "HIM_FREETEXT_929799",
+                "HIM_FREETEXT_930581",
+                "HIM_FREETEXT_931477",
+                "HIM_FREETEXT_931807",
+                "HIM_FREETEXT_931916",
+                "HIM_FREETEXT_931917",
+                "HIM_FREETEXT_931919",
+                "HIM_FREETEXT_931920"
+              ]
+            },
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S4:::*",
+              "name": "S 4 (Zug-Nr. 23044)",
+              "nameS": "S 4",
+              "number": "4",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 4     ",
+                "num": "23044",
+                "line": "4",
+                "lineId": "at:obb:vor|S4:",
+                "matchId": "4",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_896329",
+                "HIM_FREETEXT_909456",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_929727",
+                "HIM_FREETEXT_930581"
+              ]
+            },
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S1:::*",
+              "name": "S 1 (Zug-Nr. 21522)",
+              "nameS": "S 1",
+              "number": "1",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 1     ",
+                "num": "21522",
+                "line": "1",
+                "lineId": "at:obb:vor|S1:",
+                "matchId": "1",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_931477",
+                "HIM_FREETEXT_931922",
+                "HIM_FREETEXT_931923",
+                "HIM_FREETEXT_931925",
+                "HIM_FREETEXT_931926"
+              ]
+            },
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S2:::*",
+              "name": "S 2 (Zug-Nr. 23494)",
+              "nameS": "S 2",
+              "number": "2",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 2     ",
+                "num": "23494",
+                "line": "2",
+                "lineId": "at:obb:vor|S2:",
+                "matchId": "2",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927743",
+                "HIM_FREETEXT_927752",
+                "HIM_FREETEXT_927754",
+                "HIM_FREETEXT_927755",
+                "HIM_FREETEXT_927756",
+                "HIM_FREETEXT_927757",
+                "HIM_FREETEXT_927758",
+                "HIM_FREETEXT_927759",
+                "HIM_FREETEXT_927761",
+                "HIM_FREETEXT_927762",
+                "HIM_FREETEXT_927763",
+                "HIM_FREETEXT_927765",
+                "HIM_FREETEXT_927767",
+                "HIM_FREETEXT_927769",
+                "HIM_FREETEXT_927771",
+                "HIM_FREETEXT_927773",
+                "HIM_FREETEXT_927775",
+                "HIM_FREETEXT_927777",
+                "HIM_FREETEXT_927782",
+                "HIM_FREETEXT_927784",
+                "HIM_FREETEXT_927785",
+                "HIM_FREETEXT_927786",
+                "HIM_FREETEXT_927787",
+                "HIM_FREETEXT_927788",
+                "HIM_FREETEXT_927789",
+                "HIM_FREETEXT_927790",
+                "HIM_FREETEXT_927791",
+                "HIM_FREETEXT_927792",
+                "HIM_FREETEXT_927793",
+                "HIM_FREETEXT_927794",
+                "HIM_FREETEXT_927795",
+                "HIM_FREETEXT_927797",
+                "HIM_FREETEXT_927798",
+                "HIM_FREETEXT_927799",
+                "HIM_FREETEXT_927801",
+                "HIM_FREETEXT_927803",
+                "HIM_FREETEXT_927805",
+                "HIM_FREETEXT_927807",
+                "HIM_FREETEXT_927809",
+                "HIM_FREETEXT_927867",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_929785",
+                "HIM_FREETEXT_929799",
+                "HIM_FREETEXT_931477"
+              ]
+            },
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S1:::*",
+              "name": "S 1 (Zug-Nr. 23850)",
+              "nameS": "S 1",
+              "number": "1",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 1     ",
+                "num": "23850",
+                "line": "1",
+                "lineId": "at:obb:vor|S1:",
+                "matchId": "1",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_931477",
+                "HIM_FREETEXT_931922",
+                "HIM_FREETEXT_931923",
+                "HIM_FREETEXT_931925",
+                "HIM_FREETEXT_931926"
+              ]
+            },
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S2:::*",
+              "name": "S 2 (Zug-Nr. 23496)",
+              "nameS": "S 2",
+              "number": "2",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 2     ",
+                "num": "23496",
+                "line": "2",
+                "lineId": "at:obb:vor|S2:",
+                "matchId": "2",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927743",
+                "HIM_FREETEXT_927752",
+                "HIM_FREETEXT_927754",
+                "HIM_FREETEXT_927755",
+                "HIM_FREETEXT_927756",
+                "HIM_FREETEXT_927757",
+                "HIM_FREETEXT_927758",
+                "HIM_FREETEXT_927759",
+                "HIM_FREETEXT_927761",
+                "HIM_FREETEXT_927762",
+                "HIM_FREETEXT_927763",
+                "HIM_FREETEXT_927765",
+                "HIM_FREETEXT_927767",
+                "HIM_FREETEXT_927769",
+                "HIM_FREETEXT_927771",
+                "HIM_FREETEXT_927773",
+                "HIM_FREETEXT_927775",
+                "HIM_FREETEXT_927777",
+                "HIM_FREETEXT_927782",
+                "HIM_FREETEXT_927784",
+                "HIM_FREETEXT_927785",
+                "HIM_FREETEXT_927786",
+                "HIM_FREETEXT_927787",
+                "HIM_FREETEXT_927788",
+                "HIM_FREETEXT_927789",
+                "HIM_FREETEXT_927790",
+                "HIM_FREETEXT_927791",
+                "HIM_FREETEXT_927792",
+                "HIM_FREETEXT_927793",
+                "HIM_FREETEXT_927794",
+                "HIM_FREETEXT_927795",
+                "HIM_FREETEXT_927797",
+                "HIM_FREETEXT_927798",
+                "HIM_FREETEXT_927799",
+                "HIM_FREETEXT_927801",
+                "HIM_FREETEXT_927803",
+                "HIM_FREETEXT_927805",
+                "HIM_FREETEXT_927807",
+                "HIM_FREETEXT_927809",
+                "HIM_FREETEXT_927867",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_929785",
+                "HIM_FREETEXT_929799",
+                "HIM_FREETEXT_931477"
+              ]
+            },
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S1:::*",
+              "name": "S 1 (Zug-Nr. 21524)",
+              "nameS": "S 1",
+              "number": "1",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 1     ",
+                "num": "21524",
+                "line": "1",
+                "lineId": "at:obb:vor|S1:",
+                "matchId": "1",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_931477",
+                "HIM_FREETEXT_931922",
+                "HIM_FREETEXT_931923",
+                "HIM_FREETEXT_931925",
+                "HIM_FREETEXT_931926"
+              ]
+            },
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S3:::*",
+              "name": "S 3 (Zug-Nr. 23268)",
+              "nameS": "S 3",
+              "number": "3",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 3     ",
+                "num": "23268",
+                "line": "3",
+                "lineId": "at:obb:vor|S3:",
+                "matchId": "3",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898334",
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927746",
+                "HIM_FREETEXT_927817",
+                "HIM_FREETEXT_927818",
+                "HIM_FREETEXT_927819",
+                "HIM_FREETEXT_927821",
+                "HIM_FREETEXT_927822",
+                "HIM_FREETEXT_927823",
+                "HIM_FREETEXT_927824",
+                "HIM_FREETEXT_927825",
+                "HIM_FREETEXT_927826",
+                "HIM_FREETEXT_927827",
+                "HIM_FREETEXT_927828",
+                "HIM_FREETEXT_927829",
+                "HIM_FREETEXT_927830",
+                "HIM_FREETEXT_927831",
+                "HIM_FREETEXT_927832",
+                "HIM_FREETEXT_927833",
+                "HIM_FREETEXT_927834",
+                "HIM_FREETEXT_927835",
+                "HIM_FREETEXT_927876",
+                "HIM_FREETEXT_927877",
+                "HIM_FREETEXT_927878",
+                "HIM_FREETEXT_927879",
+                "HIM_FREETEXT_927880",
+                "HIM_FREETEXT_927881",
+                "HIM_FREETEXT_927882",
+                "HIM_FREETEXT_927883",
+                "HIM_FREETEXT_927884",
+                "HIM_FREETEXT_927885",
+                "HIM_FREETEXT_927886",
+                "HIM_FREETEXT_927887",
+                "HIM_FREETEXT_927888",
+                "HIM_FREETEXT_927889",
+                "HIM_FREETEXT_927890",
+                "HIM_FREETEXT_927891",
+                "HIM_FREETEXT_927892",
+                "HIM_FREETEXT_927893",
+                "HIM_FREETEXT_927894",
+                "HIM_FREETEXT_927896",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_929679",
+                "HIM_FREETEXT_929727",
+                "HIM_FREETEXT_929785",
+                "HIM_FREETEXT_929799",
+                "HIM_FREETEXT_929829",
+                "HIM_FREETEXT_929830",
+                "HIM_FREETEXT_930257",
+                "HIM_FREETEXT_930258",
+                "HIM_FREETEXT_930266",
+                "HIM_FREETEXT_930268",
+                "HIM_FREETEXT_930272",
+                "HIM_FREETEXT_930275",
+                "HIM_FREETEXT_930276",
+                "HIM_FREETEXT_930554",
+                "HIM_FREETEXT_930564",
+                "HIM_FREETEXT_930567",
+                "HIM_FREETEXT_930568",
+                "HIM_FREETEXT_930569",
+                "HIM_FREETEXT_930571",
+                "HIM_FREETEXT_930572",
+                "HIM_FREETEXT_930581",
+                "HIM_FREETEXT_930611",
+                "HIM_FREETEXT_931477"
+              ]
+            },
+            {
+              "pid": "L::4::REX::B1146449194::at:obb:vor|REX2:::*",
+              "name": "REX 2 (Zug-Nr. 23500)",
+              "nameS": "REX 2",
+              "number": "2",
+              "icoX": 3,
+              "cls": 16,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "REX 2   ",
+                "num": "23500",
+                "line": "2",
+                "lineId": "at:obb:vor|REX2:",
+                "matchId": "2",
+                "catOut": "REX     ",
+                "catOutS": "REX",
+                "catOutL": "RegionalExpress",
+                "catIn": "REX",
+                "catCode": "4",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_927764",
+                "HIM_FREETEXT_927766",
+                "HIM_FREETEXT_927768",
+                "HIM_FREETEXT_927770",
+                "HIM_FREETEXT_927772",
+                "HIM_FREETEXT_927774",
+                "HIM_FREETEXT_927776",
+                "HIM_FREETEXT_927778",
+                "HIM_FREETEXT_927780",
+                "HIM_FREETEXT_927796",
+                "HIM_FREETEXT_927800",
+                "HIM_FREETEXT_927802",
+                "HIM_FREETEXT_927804",
+                "HIM_FREETEXT_927806",
+                "HIM_FREETEXT_927808",
+                "HIM_FREETEXT_927811",
+                "HIM_FREETEXT_927813",
+                "HIM_FREETEXT_927852",
+                "HIM_FREETEXT_927867",
+                "HIM_FREETEXT_927979"
+              ]
+            },
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S1:::*",
+              "name": "S 1 (Zug-Nr. 23858)",
+              "nameS": "S 1",
+              "number": "1",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 1     ",
+                "num": "23858",
+                "line": "1",
+                "lineId": "at:obb:vor|S1:",
+                "matchId": "1",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_931477",
+                "HIM_FREETEXT_931922",
+                "HIM_FREETEXT_931923",
+                "HIM_FREETEXT_931925",
+                "HIM_FREETEXT_931926"
+              ]
+            },
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S2:::*",
+              "name": "S 2 (Zug-Nr. 23504)",
+              "nameS": "S 2",
+              "number": "2",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 2     ",
+                "num": "23504",
+                "line": "2",
+                "lineId": "at:obb:vor|S2:",
+                "matchId": "2",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927743",
+                "HIM_FREETEXT_927752",
+                "HIM_FREETEXT_927754",
+                "HIM_FREETEXT_927755",
+                "HIM_FREETEXT_927756",
+                "HIM_FREETEXT_927757",
+                "HIM_FREETEXT_927758",
+                "HIM_FREETEXT_927759",
+                "HIM_FREETEXT_927761",
+                "HIM_FREETEXT_927762",
+                "HIM_FREETEXT_927763",
+                "HIM_FREETEXT_927765",
+                "HIM_FREETEXT_927767",
+                "HIM_FREETEXT_927769",
+                "HIM_FREETEXT_927771",
+                "HIM_FREETEXT_927773",
+                "HIM_FREETEXT_927775",
+                "HIM_FREETEXT_927777",
+                "HIM_FREETEXT_927782",
+                "HIM_FREETEXT_927784",
+                "HIM_FREETEXT_927785",
+                "HIM_FREETEXT_927786",
+                "HIM_FREETEXT_927787",
+                "HIM_FREETEXT_927788",
+                "HIM_FREETEXT_927789",
+                "HIM_FREETEXT_927790",
+                "HIM_FREETEXT_927791",
+                "HIM_FREETEXT_927792",
+                "HIM_FREETEXT_927793",
+                "HIM_FREETEXT_927794",
+                "HIM_FREETEXT_927795",
+                "HIM_FREETEXT_927797",
+                "HIM_FREETEXT_927798",
+                "HIM_FREETEXT_927799",
+                "HIM_FREETEXT_927801",
+                "HIM_FREETEXT_927803",
+                "HIM_FREETEXT_927805",
+                "HIM_FREETEXT_927807",
+                "HIM_FREETEXT_927809",
+                "HIM_FREETEXT_927867",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_929785",
+                "HIM_FREETEXT_929799",
+                "HIM_FREETEXT_931477"
+              ]
+            },
+            {
+              "pid": "L::4::REX::B1146449194::at:obb:vor|REX3:::*",
+              "name": "REX 3 (Zug-Nr. 2242)",
+              "nameS": "REX 3",
+              "number": "3",
+              "icoX": 3,
+              "cls": 16,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "REX 3   ",
+                "num": "2242",
+                "line": "3",
+                "lineId": "at:obb:vor|REX3:",
+                "matchId": "3",
+                "catOut": "REX     ",
+                "catOutS": "REX",
+                "catOutL": "RegionalExpress",
+                "catIn": "REX",
+                "catCode": "4",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927836",
+                "HIM_FREETEXT_927839",
+                "HIM_FREETEXT_927840",
+                "HIM_FREETEXT_927841",
+                "HIM_FREETEXT_927842",
+                "HIM_FREETEXT_927843",
+                "HIM_FREETEXT_927845",
+                "HIM_FREETEXT_927846",
+                "HIM_FREETEXT_927848",
+                "HIM_FREETEXT_927849",
+                "HIM_FREETEXT_927850",
+                "HIM_FREETEXT_927851",
+                "HIM_FREETEXT_927853",
+                "HIM_FREETEXT_927854",
+                "HIM_FREETEXT_927855",
+                "HIM_FREETEXT_927856",
+                "HIM_FREETEXT_927857",
+                "HIM_FREETEXT_927858",
+                "HIM_FREETEXT_927859",
+                "HIM_FREETEXT_927898",
+                "HIM_FREETEXT_927899",
+                "HIM_FREETEXT_927900",
+                "HIM_FREETEXT_927912",
+                "HIM_FREETEXT_927913",
+                "HIM_FREETEXT_927914",
+                "HIM_FREETEXT_927915",
+                "HIM_FREETEXT_927917",
+                "HIM_FREETEXT_927918",
+                "HIM_FREETEXT_927919",
+                "HIM_FREETEXT_927920",
+                "HIM_FREETEXT_927921",
+                "HIM_FREETEXT_927922",
+                "HIM_FREETEXT_927923",
+                "HIM_FREETEXT_927926",
+                "HIM_FREETEXT_927927",
+                "HIM_FREETEXT_927928",
+                "HIM_FREETEXT_927930",
+                "HIM_FREETEXT_927953",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_929727",
+                "HIM_FREETEXT_929785",
+                "HIM_FREETEXT_929799",
+                "HIM_FREETEXT_930581",
+                "HIM_FREETEXT_931477",
+                "HIM_FREETEXT_931807",
+                "HIM_FREETEXT_931916",
+                "HIM_FREETEXT_931917",
+                "HIM_FREETEXT_931919",
+                "HIM_FREETEXT_931920"
+              ]
+            },
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S4:::*",
+              "name": "S 4 (Zug-Nr. 23052)",
+              "nameS": "S 4",
+              "number": "4",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 4     ",
+                "num": "23052",
+                "line": "4",
+                "lineId": "at:obb:vor|S4:",
+                "matchId": "4",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_896329",
+                "HIM_FREETEXT_909456",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_929727",
+                "HIM_FREETEXT_930581"
+              ]
+            },
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S1:::*",
+              "name": "S 1 (Zug-Nr. 21530)",
+              "nameS": "S 1",
+              "number": "1",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 1     ",
+                "num": "21530",
+                "line": "1",
+                "lineId": "at:obb:vor|S1:",
+                "matchId": "1",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_931477",
+                "HIM_FREETEXT_931922",
+                "HIM_FREETEXT_931923",
+                "HIM_FREETEXT_931925",
+                "HIM_FREETEXT_931926"
+              ]
+            },
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S2:::*",
+              "name": "S 2 (Zug-Nr. 23506)",
+              "nameS": "S 2",
+              "number": "2",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 2     ",
+                "num": "23506",
+                "line": "2",
+                "lineId": "at:obb:vor|S2:",
+                "matchId": "2",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927743",
+                "HIM_FREETEXT_927752",
+                "HIM_FREETEXT_927754",
+                "HIM_FREETEXT_927755",
+                "HIM_FREETEXT_927756",
+                "HIM_FREETEXT_927757",
+                "HIM_FREETEXT_927758",
+                "HIM_FREETEXT_927759",
+                "HIM_FREETEXT_927761",
+                "HIM_FREETEXT_927762",
+                "HIM_FREETEXT_927763",
+                "HIM_FREETEXT_927765",
+                "HIM_FREETEXT_927767",
+                "HIM_FREETEXT_927769",
+                "HIM_FREETEXT_927771",
+                "HIM_FREETEXT_927773",
+                "HIM_FREETEXT_927775",
+                "HIM_FREETEXT_927777",
+                "HIM_FREETEXT_927782",
+                "HIM_FREETEXT_927784",
+                "HIM_FREETEXT_927785",
+                "HIM_FREETEXT_927786",
+                "HIM_FREETEXT_927787",
+                "HIM_FREETEXT_927788",
+                "HIM_FREETEXT_927789",
+                "HIM_FREETEXT_927790",
+                "HIM_FREETEXT_927791",
+                "HIM_FREETEXT_927792",
+                "HIM_FREETEXT_927793",
+                "HIM_FREETEXT_927794",
+                "HIM_FREETEXT_927795",
+                "HIM_FREETEXT_927797",
+                "HIM_FREETEXT_927798",
+                "HIM_FREETEXT_927799",
+                "HIM_FREETEXT_927801",
+                "HIM_FREETEXT_927803",
+                "HIM_FREETEXT_927805",
+                "HIM_FREETEXT_927807",
+                "HIM_FREETEXT_927809",
+                "HIM_FREETEXT_927867",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_929785",
+                "HIM_FREETEXT_929799",
+                "HIM_FREETEXT_931477"
+              ]
+            },
+            {
+              "pid": "L::5::S::B1146449194::at:obb:vor|S1:::*",
+              "name": "S 1 (Zug-Nr. 23866)",
+              "nameS": "S 1",
+              "number": "1",
+              "icoX": 0,
+              "cls": 32,
+              "oprX": 0,
+              "prodCtx": {
+                "name": "S 1     ",
+                "num": "23866",
+                "line": "1",
+                "lineId": "at:obb:vor|S1:",
+                "matchId": "1",
+                "catOut": "S       ",
+                "catOutS": "s",
+                "catOutL": "S-Bahn",
+                "catIn": "s",
+                "catCode": "5",
+                "admin": "81____"
+              },
+              "himIdL": [
+                "HIM_FREETEXT_898416",
+                "HIM_FREETEXT_927979",
+                "HIM_FREETEXT_931477",
+                "HIM_FREETEXT_931922",
+                "HIM_FREETEXT_931923",
+                "HIM_FREETEXT_931925",
+                "HIM_FREETEXT_931926"
+              ]
+            }
+          ],
+          "opL": [
+            {
+              "name": "Nahreisezug",
+              "icoX": 1,
+              "matchId": "Nahreisezug"
+            }
+          ],
+          "remL": [
+            {
+              "type": "A",
+              "code": "gi",
+              "prio": 250,
+              "icoX": 2,
+              "txtN": "Stationsinformation vorhanden"
+            },
+            {
+              "type": "A",
+              "code": "gc",
+              "prio": 270,
+              "icoX": 5,
+              "txtN": "Carsharing"
+            },
+            {
+              "type": "A",
+              "code": "OB",
+              "prio": 0,
+              "icoX": 6,
+              "txtN": "Niederflurfahrzeug"
+            },
+            {
+              "type": "A",
+              "code": "RO",
+              "prio": 150,
+              "icoX": 7,
+              "txtN": "Rollstuhlstellplatz"
+            },
+            {
+              "type": "A",
+              "code": "OA",
+              "prio": 150,
+              "icoX": 8,
+              "txtN": "Rollstuhlstellplatz - Voranmeldung unter +43 5 1717"
+            },
+            {
+              "type": "A",
+              "code": "EF",
+              "prio": 150,
+              "icoX": 9,
+              "txtN": "<b>Fahrzeuggebundene Einstiegshilfe</b>",
+              "rtActivated": true
+            },
+            {
+              "type": "A",
+              "code": "OC",
+              "prio": 150,
+              "icoX": 10,
+              "txtN": "rollstuhltaugliches WC"
+            },
+            {
+              "type": "A",
+              "code": "FK",
+              "prio": 250,
+              "icoX": 11,
+              "txtN": "Fahrradmitnahme begrenzt möglich"
+            },
+            {
+              "type": "A",
+              "code": "K2",
+              "prio": 300,
+              "icoX": 12,
+              "txtN": "nur 2. Klasse"
+            },
+            {
+              "type": "A",
+              "code": "SB",
+              "prio": 350,
+              "icoX": 13,
+              "txtN": "Zustieg im Nahverkehr (REX, R, CJX, S-Bahn) nur mit gültiger Fahrkarte"
+            },
+            {
+              "type": "A",
+              "code": "WV",
+              "prio": 710,
+              "icoX": 14,
+              "txtN": "WLAN verfügbar"
+            },
+            {
+              "type": "A",
+              "code": "OG",
+              "prio": 150,
+              "icoX": 16,
+              "txtN": "<b>bedingt rollstuhltaugliches WC</b>",
+              "rtActivated": true
+            },
+            {
+              "type": "A",
+              "code": "HD",
+              "prio": 605,
+              "icoX": 17,
+              "txtN": "<b>Ruhezone</b>",
+              "rtActivated": true
+            },
+            {
+              "type": "A",
+              "code": "OB",
+              "prio": 0,
+              "icoX": 6,
+              "txtN": "<b>Niederflurfahrzeug</b>",
+              "rtActivated": true
+            },
+            {
+              "type": "A",
+              "code": "RO",
+              "prio": 150,
+              "icoX": 7,
+              "txtN": "<b>Rollstuhlstellplatz</b>",
+              "rtActivated": true
+            },
+            {
+              "type": "A",
+              "code": "OA",
+              "prio": 150,
+              "icoX": 8,
+              "txtN": "<b>Rollstuhlstellplatz - Voranmeldung unter +43 5 1717</b>",
+              "rtActivated": true
+            },
+            {
+              "type": "A",
+              "code": "OC",
+              "prio": 150,
+              "icoX": 10,
+              "txtN": "<b>rollstuhltaugliches WC</b>",
+              "rtActivated": true
+            },
+            {
+              "type": "A",
+              "code": "WV",
+              "prio": 710,
+              "icoX": 14,
+              "txtN": "<b>WLAN verfügbar</b>",
+              "rtActivated": true
+            }
+          ],
+          "icoL": [
+            {
+              "res": "prod_comm_t",
+              "fg": {
+                "r": 255,
+                "g": 255,
+                "b": 255
+              },
+              "bg": {
+                "r": 0,
+                "g": 96,
+                "b": 240
+              }
+            },
+            {
+              "res": "DPN",
+              "txt": "Nahreisezug"
+            },
+            {
+              "res": "attr_meta_info"
+            },
+            {
+              "res": "prod_reg",
+              "fg": {
+                "r": 255,
+                "g": 255,
+                "b": 255
+              },
+              "bg": {
+                "r": 0,
+                "g": 96,
+                "b": 240
+              }
+            },
+            {
+              "res": "rt_cnf"
+            },
+            {
+              "res": "attr_meta_carsharing"
+            },
+            {
+              "res": "attr_low_floor"
+            },
+            {
+              "res": "attr_wchair"
+            },
+            {
+              "res": "attr_wchair_aviso"
+            },
+            {
+              "res": "attr_wchair_ramp"
+            },
+            {
+              "res": "attr_wchair_wc"
+            },
+            {
+              "res": "attr_bike"
+            },
+            {
+              "res": "attr_2nd"
+            },
+            {
+              "res": "attr_selfservice"
+            },
+            {
+              "res": "attr_wlan"
+            },
+            {
+              "res": "prod_ic",
+              "fg": {
+                "r": 255,
+                "g": 255,
+                "b": 255
+              },
+              "bg": {
+                "r": 171,
+                "g": 0,
+                "b": 32
+              }
+            },
+            {
+              "res": "attr_wchair_wc_part"
+            },
+            {
+              "res": "attr_quiet"
+            }
+          ],
+          "lDrawStyleL": [
+            {
+              "sIcoX": 0,
+              "type": "SOLID",
+              "bg": {
+                "r": 0,
+                "g": 96,
+                "b": 240
+              }
+            },
+            {
+              "type": "SOLID",
+              "bg": {
+                "r": 0,
+                "g": 96,
+                "b": 240
+              }
+            },
+            {
+              "sIcoX": 3,
+              "type": "SOLID",
+              "bg": {
+                "r": 0,
+                "g": 96,
+                "b": 240
+              }
+            }
+          ],
+          "timeStyleL": [
+            {
+              "mode": "ABS"
+            },
+            {
+              "mode": "DLT",
+              "fg": {
+                "r": 22,
+                "g": 121,
+                "b": 85
+              }
+            },
+            {
+              "mode": "CNT",
+              "icoX": 4
+            },
+            {
+              "mode": "CNT"
+            },
+            {
+              "mode": "DLT",
+              "fg": {
+                "r": 212,
+                "g": 12,
+                "b": 66
+              }
+            }
+          ]
+        },
+        "type": "DEP",
+        "jnyL": [
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#78282#TA#3#DA#291126#1S#8100349#1T#1444#LS#8100236#LT#1452#PU#81#RT#1#CA#s#ZE#1#ZB#S 1     #PC#5#FR#8100349#FT#1444#TO#8100236#TT#1452#",
+            "date": "20261129",
+            "prodX": 0,
+            "dirTxt": "Wien Floridsdorf",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 0,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dTimeS": "144400",
+              "dTimeR": "144400",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 2,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 3,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 4,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 5,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 6,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 10,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 0,
+                "fLocX": 0,
+                "tLocX": 1,
+                "fIdx": 0,
+                "tIdx": 3
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#79167#TA#3#DA#291126#1S#8100349#1T#1447#LS#8100236#LT#1455#PU#81#RT#1#CA#REX#ZE#2#ZB#REX 2   #PC#4#FR#8100349#FT#1447#TO#8100236#TT#1455#",
+            "date": "20261129",
+            "prodX": 3,
+            "dirTxt": "Wien Floridsdorf",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 3,
+              "dTimeS": "144700",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFC": {
+                "styleX": 3
+              },
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 3,
+                "fLocX": 0,
+                "tLocX": 1,
+                "fIdx": 0,
+                "tIdx": 3
+              }
+            ],
+            "sumLDrawStyleX": 2,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#79265#TA#9#DA#291126#1S#8100349#1T#1450#LS#8100466#LT#1545#PU#81#RT#1#CA#s#ZE#1#ZB#S 1     #PC#5#FR#8100349#FT#1450#TO#8100466#TT#1545#",
+            "date": "20261129",
+            "prodX": 4,
+            "dirTxt": "Marchegg",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 4,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "3"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "3"
+              },
+              "dTimeS": "145000",
+              "dTimeR": "145000",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 2,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 3,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 4,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 5,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 6,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 10,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 4,
+                "fLocX": 0,
+                "tLocX": 2,
+                "fIdx": 0,
+                "tIdx": 13
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#79155#TA#7#DA#291126#1S#8100349#1T#1456#LS#8101793#LT#1527#PU#81#RT#1#CA#s#ZE#2#ZB#S 2     #PC#5#FR#8100349#FT#1456#TO#8101793#TT#1527#",
+            "date": "20261129",
+            "prodX": 5,
+            "dirTxt": "Wolkersdorf",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 5,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dTimeS": "145600",
+              "dTimeR": "145600",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 2,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 3,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 4,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 5,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 6,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 10,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 5,
+                "fLocX": 0,
+                "tLocX": 3,
+                "fIdx": 0,
+                "tIdx": 10
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#94362#TA#4#DA#291126#1S#8100349#1T#1502#LS#5400121#LT#1636#PU#81#RT#1#CA#REX#ZE#3#ZB#REX 3   #PC#4#FR#8100349#FT#1502#TO#5400121#TT#1636#",
+            "date": "20261129",
+            "prodX": 6,
+            "dirTxt": "Znojmo",
+            "dirFlg": "x",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 6,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "1"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "1"
+              },
+              "dTimeS": "150200",
+              "dTimeR": "150200",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 2,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 4,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 3,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 4,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 4,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 4,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 6,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 4,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 11,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 4,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 4,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 4,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 4,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 12,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 4,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 616169472
+              },
+              {
+                "type": "REM",
+                "remX": 10,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 4,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 6,
+                "fLocX": 0,
+                "tLocX": 4,
+                "fIdx": 0,
+                "tIdx": 16
+              }
+            ],
+            "sumLDrawStyleX": 2,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#78956#TA#0#DA#291126#1S#8100349#1T#1508#LS#8100202#LT#1559#PU#81#RT#1#CA#s#ZE#4#ZB#S 4     #PC#5#FR#8100349#FT#1508#TO#8100202#TT#1559#",
+            "date": "20261129",
+            "prodX": 7,
+            "dirTxt": "Absdorf-Hippersdorf",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 7,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dTimeS": "150800",
+              "dTimeR": "150800",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 13,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 5,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 14,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 5,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 15,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 5,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 5,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 5,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 16,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 5,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 5,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 5,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 5,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 17,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 5,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 7,
+                "fLocX": 0,
+                "tLocX": 5,
+                "fIdx": 0,
+                "tIdx": 15
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#78289#TA#3#DA#291126#1S#8100349#1T#1514#LS#8100236#LT#1522#PU#81#RT#1#CA#s#ZE#1#ZB#S 1     #PC#5#FR#8100349#FT#1514#TO#8100236#TT#1522#",
+            "date": "20261129",
+            "prodX": 8,
+            "dirTxt": "Wien Floridsdorf",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 8,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "3"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "3"
+              },
+              "dTimeS": "151400",
+              "dTimeR": "151400",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 2,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 3,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 4,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 5,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 6,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 10,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 8,
+                "fLocX": 0,
+                "tLocX": 1,
+                "fIdx": 0,
+                "tIdx": 3
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#79183#TA#3#DA#291126#1S#8100349#1T#1517#LS#8100236#LT#1525#PU#81#RT#1#CA#s#ZE#2#ZB#S 2     #PC#5#FR#8100349#FT#1517#TO#8100236#TT#1525#",
+            "date": "20261129",
+            "prodX": 9,
+            "dirTxt": "Wien Floridsdorf",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 9,
+              "dTimeS": "151700",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFC": {
+                "styleX": 3
+              },
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 9,
+                "fLocX": 0,
+                "tLocX": 1,
+                "fIdx": 0,
+                "tIdx": 3
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#79258#TA#10#DA#291126#1S#8100349#1T#1520#LS#8100245#LT#1602#PU#81#RT#1#CA#s#ZE#1#ZB#S 1     #PC#5#FR#8100349#FT#1520#TO#8100245#TT#1602#",
+            "date": "20261129",
+            "prodX": 10,
+            "dirTxt": "Gänserndorf",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 10,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dTimeS": "152000",
+              "dTimeR": "152000",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 2,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 3,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 4,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 5,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 6,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 10,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 10,
+                "fLocX": 0,
+                "tLocX": 6,
+                "fIdx": 0,
+                "tIdx": 11
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#79170#TA#3#DA#291126#1S#8100349#1T#1526#LS#8101245#LT#1629#PU#81#RT#1#CA#s#ZE#2#ZB#S 2     #PC#5#FR#8100349#FT#1526#TO#8101245#TT#1629#",
+            "date": "20261129",
+            "prodX": 11,
+            "dirTxt": "Mistelbach/Zaya",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 11,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "1"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "1"
+              },
+              "dTimeS": "152600",
+              "dTimeR": "152600",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 2,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 7,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 3,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 7,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 4,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 7,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 5,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 7,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 6,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 7,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 7,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 7,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 7,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 10,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 7,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 11,
+                "fLocX": 0,
+                "tLocX": 7,
+                "fIdx": 0,
+                "tIdx": 18
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#78299#TA#0#DA#291126#1S#8100349#1T#1532#LS#8100236#LT#1540#PU#81#RT#1#CA#s#ZE#1#ZB#S 1     #PC#5#FR#8100349#FT#1532#TO#8100236#TT#1540#",
+            "date": "20261129",
+            "prodX": 12,
+            "dirTxt": "Wien Floridsdorf",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 12,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "4"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dPlatfCh": true,
+              "dTimeS": "153200",
+              "dTimeR": "153200",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 2,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 3,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 4,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 6,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 11,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 12,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 616169472
+              },
+              {
+                "type": "REM",
+                "remX": 10,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 12,
+                "fLocX": 0,
+                "tLocX": 1,
+                "fIdx": 0,
+                "tIdx": 3
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#78992#TA#9#DA#291126#1S#8100349#1T#1538#LS#8100274#LT#1638#PU#81#RT#1#CA#s#ZE#3#ZB#S 3     #PC#5#FR#8100349#FT#1538#TO#8100274#TT#1638#",
+            "date": "20261129",
+            "prodX": 13,
+            "dirTxt": "Hollabrunn",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 13,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "3"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "3"
+              },
+              "dTimeS": "153800",
+              "dTimeR": "153800",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 2,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 8,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 3,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 8,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 4,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 8,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 5,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 8,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 6,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 8,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 8,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 8,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 8,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 10,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 8,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 13,
+                "fLocX": 0,
+                "tLocX": 8,
+                "fIdx": 0,
+                "tIdx": 19
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#79193#TA#0#DA#291126#1S#8100349#1T#1544#LS#8101180#LT#1706#PU#81#RT#1#CA#REX#ZE#2#ZB#REX 2   #PC#4#FR#8100349#FT#1544#TO#8101180#TT#1706#",
+            "date": "20261129",
+            "prodX": 14,
+            "dirTxt": "Laa/Thaya",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 14,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dTimeS": "154400",
+              "dTimeR": "154400",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 2,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 9,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 3,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 9,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 4,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 9,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 5,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 9,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 6,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 9,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 9,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 9,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 9,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 10,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 9,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 14,
+                "fLocX": 0,
+                "tLocX": 9,
+                "fIdx": 0,
+                "tIdx": 18
+              }
+            ],
+            "sumLDrawStyleX": 2,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#79265#TA#10#DA#291126#1S#8100349#1T#1550#LS#8100466#LT#1645#PU#81#RT#1#CA#s#ZE#1#ZB#S 1     #PC#5#FR#8100349#FT#1550#TO#8100466#TT#1645#",
+            "date": "20261129",
+            "prodX": 15,
+            "dirTxt": "Marchegg",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 15,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "3"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "3"
+              },
+              "dTimeS": "155000",
+              "dTimeR": "155000",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 2,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 3,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 4,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 5,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 6,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 10,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 2,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 15,
+                "fLocX": 0,
+                "tLocX": 2,
+                "fIdx": 0,
+                "tIdx": 13
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#79155#TA#8#DA#291126#1S#8100349#1T#1556#LS#8101793#LT#1627#PU#81#RT#1#CA#s#ZE#2#ZB#S 2     #PC#5#FR#8100349#FT#1556#TO#8101793#TT#1627#",
+            "date": "20261129",
+            "prodX": 16,
+            "dirTxt": "Wolkersdorf",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 16,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dTimeS": "155600",
+              "dTimeR": "155600",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 2,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 3,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 4,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 5,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 6,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 10,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 3,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 16,
+                "fLocX": 0,
+                "tLocX": 3,
+                "fIdx": 0,
+                "tIdx": 10
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#78634#TA#0#DA#291126#1S#8100349#1T#1602#LS#8102056#LT#1722#PU#81#RT#1#CA#REX#ZE#3#ZB#REX 3   #PC#4#FR#8100349#FT#1602#TO#8102056#TT#1722#",
+            "date": "20261129",
+            "prodX": 17,
+            "dirTxt": "Unterretzbach",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 17,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "1"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "1"
+              },
+              "dTimeS": "160200",
+              "dTimeR": "160200",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 2,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 10,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 3,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 10,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 4,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 10,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 6,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 10,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 11,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 10,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 10,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 10,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 10,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 12,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 10,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 616169472
+              },
+              {
+                "type": "REM",
+                "remX": 10,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 10,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 17,
+                "fLocX": 0,
+                "tLocX": 10,
+                "fIdx": 0,
+                "tIdx": 12
+              }
+            ],
+            "sumLDrawStyleX": 2,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#78957#TA#0#DA#291126#1S#8100349#1T#1608#LS#8100202#LT#1659#PU#81#RT#1#CA#s#ZE#4#ZB#S 4     #PC#5#FR#8100349#FT#1608#TO#8100202#TT#1659#",
+            "date": "20261129",
+            "prodX": 18,
+            "dirTxt": "Absdorf-Hippersdorf",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 18,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dTimeS": "160800",
+              "dTimeR": "160800",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 5,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 5,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 5,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 18,
+                "fLocX": 0,
+                "tLocX": 5,
+                "fIdx": 0,
+                "tIdx": 15
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#78289#TA#4#DA#291126#1S#8100349#1T#1614#LS#8100236#LT#1622#PU#81#RT#1#CA#s#ZE#1#ZB#S 1     #PC#5#FR#8100349#FT#1614#TO#8100236#TT#1622#",
+            "date": "20261129",
+            "prodX": 19,
+            "dirTxt": "Wien Floridsdorf",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 19,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "3"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "3"
+              },
+              "dTimeS": "161400",
+              "dTimeR": "161500",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 4,
+                "txtA": "1 Minuten später"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 2,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 3,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 4,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 6,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 10,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 19,
+                "fLocX": 0,
+                "tLocX": 1,
+                "fIdx": 0,
+                "tIdx": 3
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#79183#TA#4#DA#291126#1S#8100349#1T#1617#LS#8100236#LT#1625#PU#81#RT#1#CA#s#ZE#2#ZB#S 2     #PC#5#FR#8100349#FT#1617#TO#8100236#TT#1625#",
+            "date": "20261129",
+            "prodX": 20,
+            "dirTxt": "Wien Floridsdorf",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 20,
+              "dTimeS": "161700",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFC": {
+                "styleX": 3
+              },
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 1,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 20,
+                "fLocX": 0,
+                "tLocX": 1,
+                "fIdx": 0,
+                "tIdx": 3
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          },
+          {
+            "jid": "2|#VN#1#ST#1795698022#PI#0#ZI#79258#TA#11#DA#291126#1S#8100349#1T#1620#LS#8100245#LT#1702#PU#81#RT#1#CA#s#ZE#1#ZB#S 1     #PC#5#FR#8100349#FT#1620#TO#8100245#TT#1702#",
+            "date": "20261129",
+            "prodX": 21,
+            "dirTxt": "Gänserndorf",
+            "status": "P",
+            "isRchbl": true,
+            "stbStop": {
+              "locX": 0,
+              "idx": 0,
+              "dProdX": 21,
+              "dPltfS": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dPltfR": {
+                "type": "PL",
+                "txt": "2"
+              },
+              "dTimeS": "162000",
+              "dTimeR": "162000",
+              "dTimeFS": {
+                "styleX": 0
+              },
+              "dTimeFR": {
+                "styleX": 1,
+                "txtA": "pünktlich"
+              },
+              "dTimeFC": {
+                "styleX": 2
+              },
+              "dProgType": "PROGNOSED",
+              "dTZOffset": 60,
+              "type": "N"
+            },
+            "msgL": [
+              {
+                "type": "REM",
+                "remX": 2,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "SUM_CON_FTR_H3",
+                  "RES_JNY_H3"
+                ],
+                "sort": 268435456
+              },
+              {
+                "type": "REM",
+                "remX": 3,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 4,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 6,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 556531712
+              },
+              {
+                "type": "REM",
+                "remX": 7,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 569638912
+              },
+              {
+                "type": "REM",
+                "remX": 8,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 576192512
+              },
+              {
+                "type": "REM",
+                "remX": 9,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 582746112
+              },
+              {
+                "type": "REM",
+                "remX": 10,
+                "sty": "I",
+                "fLocX": 0,
+                "tLocX": 6,
+                "tagL": [
+                  "RES_JNY_DTL"
+                ],
+                "sort": 629932032
+              }
+            ],
+            "subscr": "F",
+            "prodL": [
+              {
+                "prodX": 21,
+                "fLocX": 0,
+                "tLocX": 6,
+                "fIdx": 0,
+                "tIdx": 11
+              }
+            ],
+            "sumLDrawStyleX": 0,
+            "resLDrawStyleX": 1,
+            "trainStartDate": "20261129"
+          }
+        ],
+        "fpB": "20260925",
+        "fpE": "20271211",
+        "planrtTS": "1795959599",
+        "sD": "20261129",
+        "sT": "144005",
+        "locRefL": [
+          0
+        ]
+      }
+    }
+  ]
+}
