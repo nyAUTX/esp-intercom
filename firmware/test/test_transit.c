@@ -9,6 +9,7 @@
 #include "ambient_calc.h"
 #include "mdi_icons.h"
 #include "ota.h"
+#include "http_date.h"
 
 static int g_failures;
 static int g_checks;
@@ -594,6 +595,22 @@ static void test_ota_version(void)
     CHECK(ota_should_update("b86e4d6-dirty", "v0.1.0", true));
 }
 
+static void test_http_date(void)
+{
+    int64_t t = 0;
+    CHECK(http_date_parse("Sun, 29 Nov 2026 18:37:00 GMT", &t));
+    CHECK_EQ_I64(t, 1795977420);
+    CHECK(http_date_parse("Tue, 29 Feb 2028 00:00:00 GMT", &t));  // leap day
+    CHECK_EQ_I64(t, 1835395200);
+    CHECK(http_date_parse("Fri, 01 Jan 2027 00:00:59 GMT", &t));
+    CHECK_EQ_I64(t, 1798761659);
+    CHECK(!http_date_parse("Sun, 29 Nov 2026 18:37:00", &t));      // no GMT
+    CHECK(!http_date_parse("Sun, 29 Foo 2026 18:37:00 GMT", &t));  // month
+    CHECK(!http_date_parse("Thu, 01 Jan 1970 00:00:00 GMT", &t));  // too old to be real
+    CHECK(!http_date_parse("", &t));
+    CHECK(!http_date_parse(NULL, &t));
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "test/fixtures";
@@ -601,6 +618,7 @@ int main(int argc, char **argv)
     test_board();
     test_board_merge();
     test_ota_version();
+    test_http_date();
     test_wl(fixtures);
     test_oebb(fixtures);
     test_oebb_mgate(fixtures);
