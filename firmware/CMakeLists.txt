@@ -15,3 +15,10 @@ endif()
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(esp_intercom)
+
+# Release builds (FW_VERSION set, as in CI) must never contain test mocks: they would reach
+# every board via OTA. Local builds keep whatever the git-ignored sdkconfig says.
+if(DEFINED ENV{FW_VERSION} AND NOT "$ENV{FW_VERSION}" STREQUAL "" AND CONFIG_TRANSIT_MOCK_DISRUPTIONS)
+    message(FATAL_ERROR "Release build $ENV{FW_VERSION} with CONFIG_TRANSIT_MOCK_DISRUPTIONS=y: "
+                        "switch the mock off (menuconfig -> Departures (ÖBB)) or unset FW_VERSION.")
+endif()
