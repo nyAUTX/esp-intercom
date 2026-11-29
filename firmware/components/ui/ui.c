@@ -656,8 +656,14 @@ static void update_row(size_t i, const board_row_data_t *data, int64_t now, bool
     const int n = have_time ? board_next_deps_prefix(&data->dir[r->dir], now, g_board_min_minutes,
                                                      g_board_rows[i].row_prefix, deps, BOARD_SHOW_DEPS)
                             : 0;
+    // The row shows minutes only: departures more than CLOCK_AFTER_MIN away are left out
+    // (the detail view has them with their clock time).
+    int shown = 0;
+    while (shown < n && (deps[shown]->when - now) / 60 <= CLOCK_AFTER_MIN) {
+        shown++;
+    }
     for (int k = 0; k < BOARD_SHOW_DEPS; k++) {
-        if (k < n) {
+        if (k < shown) {
             lv_obj_remove_flag(r->cell[k].box, LV_OBJ_FLAG_HIDDEN);
             min_cell_set(&r->cell[k], deps[k], now, stale,
                          board_dep_to_airport(deps[k], g_board_rows[i].airport_lines),
@@ -666,9 +672,20 @@ static void update_row(size_t i, const board_row_data_t *data, int64_t now, bool
             lv_obj_add_flag(r->cell[k].box, LV_OBJ_FLAG_HIDDEN);
         }
     }
-    if (n > 0) {
+    if (shown > 0) {
         lv_obj_add_flag(r->empty, LV_OBJ_FLAG_HIDDEN);
     } else {
+        // Nothing within CLOCK_AFTER_MIN: when the next one goes, or that there is none.
+        char empty[48] = "keine Abfahrten";
+        if (n > 0) {
+            const time_t t = (time_t)deps[0]->when;
+            struct tm tm;
+            localtime_r(&t, &tm);
+            snprintf(empty, sizeof(empty), "Nächste Abfahrt: %d:%02d", tm.tm_hour, tm.tm_min);
+        }
+        if (strcmp(lv_label_get_text(r->empty), empty) != 0) {
+            lv_label_set_text(r->empty, empty);
+        }
         lv_obj_remove_flag(r->empty, LV_OBJ_FLAG_HIDDEN);
     }
 

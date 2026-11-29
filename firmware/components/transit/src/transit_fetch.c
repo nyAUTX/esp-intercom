@@ -207,6 +207,21 @@ static bool fetch_wl(void)
             if (g_board_rows[r].src == TRANSIT_SRC_WL && g_board_rows[r].dir[d].wl_tt_dir) {
                 board_dir_append_later(&s_tmp[r].dir[d], &s_sched[r].dir[d], time(NULL));
             }
+#if CONFIG_TRANSIT_MOCK_DISRUPTIONS
+            // Testing: no departures towards Bruno-Marek-Allee in the next 46 minutes, so the
+            // row shows "Nächste Abfahrt: ..." (tap the O row to switch to that direction).
+            if (g_board_rows[r].src == TRANSIT_SRC_WL && strstr(g_board_rows[r].dir[d].label, "Bruno")) {
+                board_dir_data_t *m = &s_tmp[r].dir[d];
+                const int64_t until = (int64_t)time(NULL) + 46 * 60;
+                int keep = 0;
+                for (int i = 0; i < m->count; i++) {
+                    if (m->deps[i].when >= until) {
+                        m->deps[keep++] = m->deps[i];
+                    }
+                }
+                m->count = keep;
+            }
+#endif
         }
     }
 
@@ -237,7 +252,7 @@ static int s_oebb_count;     // departures in the last update (all products), fo
 static int s_oebb_realtime;  // ... of which with live data
 static int s_oebb_cancelled; // ... and cancelled
 #if CONFIG_TRANSIT_MOCK_DISRUPTIONS
-#define MOCK_NOTE " - MOCK: 2nd cancelled, 3rd +4 min"
+#define MOCK_NOTE " - MOCK: 2nd cancelled, 3rd +4 min; O to Bruno-Marek-Allee: nothing for 46 min"
 #else
 #define MOCK_NOTE ""
 #endif
