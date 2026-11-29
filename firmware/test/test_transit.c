@@ -104,6 +104,29 @@ static void test_board_merge(void)
     // No live data (e.g. at night): timetable from now on.
     board_dir_clear(&live);
     CHECK(board_dir_append_later(&live, &sched, now + 55 * 60) == 7);  // 60 ... 120
+
+    // Train types survive a fallback update (no types): matched by line + planned time.
+    board_dir_data_t old, fresh;
+    board_dir_clear(&old);
+    board_dir_clear(&fresh);
+    board_dep_t *o = board_dir_add(&old, now + 10 * 60, true, "S1", "Wien Floridsdorf", -1);
+    o->vehicle = 2;
+    o = board_dir_add(&old, now + 25 * 60, true, "S2", "Mistelbach/Zaya", -1);  // 3 min late
+    o->vehicle = 1;
+    o->delay = 3;
+    board_dir_add(&fresh, now + 10 * 60 + 30, true, "S1", "Floridsdorf", -1);       // same train
+    board_dep_t *f = board_dir_add(&fresh, now + 27 * 60, true, "S2", "Mistelbach", -1);
+    f->delay = 5;                                                                  // later still
+    board_dir_add(&fresh, now + 10 * 60, true, "S3", "Hollabrunn", -1);           // other line
+    board_dir_add(&fresh, now + 40 * 60, true, "S1", "Gänserndorf", -1);          // not in old
+    CHECK(board_dir_keep_vehicles(&fresh, &old) == 2);
+    for (int i = 0; i < fresh.count; i++) {
+        const board_dep_t *d = &fresh.deps[i];
+        const int want = strcmp(d->line, "S3") == 0 || d->when == now + 40 * 60 ? 0
+                         : strcmp(d->line, "S1") == 0                          ? 2
+                                                                               : 1;
+        CHECK(d->vehicle == want);
+    }
 }
 
 static void test_board(void)

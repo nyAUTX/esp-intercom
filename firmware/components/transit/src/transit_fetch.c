@@ -335,6 +335,8 @@ static bool fetch_oebb(void)
     for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
         for (int d = 0; d < BOARD_DIRS; d++) {
             if (dir_ok[r][d]) {
+                // Fallback data has no train types: keep the ones the previous update had.
+                board_dir_keep_vehicles(&s_tmp[r].dir[d], &s_rows[r].dir[d]);
                 s_rows[r].dir[d] = s_tmp[r].dir[d];  // keep old data for failed directions
             }
         }

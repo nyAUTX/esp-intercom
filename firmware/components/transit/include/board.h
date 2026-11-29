@@ -86,6 +86,13 @@ board_dep_t *board_dir_add(board_dir_data_t *d, int64_t when, bool realtime, con
 int board_dir_append_later(board_dir_data_t *d, const board_dir_data_t *extra, int64_t now);
 
 /**
+ * Give departures without a train type (vehicle 0) the type of the same train in old: same
+ * line, planned departure (when minus delay) within 60 s. Keeps the ÖBB train icons while
+ * the fallback source, which has no train types, is in use. Returns the number filled in.
+ */
+int board_dir_keep_vehicles(board_dir_data_t *d, const board_dir_data_t *old);
+
+/**
  * Next departures that are at least min_minutes away from now.
  * Fills up to max_out minute values (rounded down) and real-time flags.
  * Returns the number written.
