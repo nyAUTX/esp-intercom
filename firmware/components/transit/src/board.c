@@ -1,6 +1,55 @@
 #include <string.h>
 #include "board.h"
 
+const char *board_alert_strip_line(const char *text)
+{
+    static const char PFX[] = "Linie ";
+    if (text == NULL || strncmp(text, PFX, sizeof(PFX) - 1) != 0) {
+        return text;
+    }
+    // "Linie U1: ..." -> "...": a line name (no spaces) right before the colon.
+    const char *p = text + sizeof(PFX) - 1;
+    const char *name = p;
+    while (*p && *p != ':' && *p != ' ' && p - name < 8) {
+        p++;
+    }
+    if (p == name || *p != ':') {
+        return text;
+    }
+    p++;
+    while (*p == ' ') {
+        p++;
+    }
+    return *p ? p : text;
+}
+
+void board_alert_append(char *alert, size_t cap, const char *text)
+{
+    static const char SEP[] = "  +++  ";
+    if (cap == 0 || text == NULL || text[0] == '\0' || strstr(alert, text) != NULL) {
+        return;
+    }
+    const size_t len = strlen(alert);
+    const size_t sep = len > 0 ? sizeof(SEP) - 1 : 0;
+    if (len + sep >= cap - 1) {
+        return;  // no room for the separator and at least one character
+    }
+    // How much of text fits, without cutting a UTF-8 sequence in half.
+    size_t k = strlen(text);
+    if (len + sep + k > cap - 1) {
+        k = cap - 1 - len - sep;
+        while (k > 0 && ((unsigned char)text[k] & 0xC0) == 0x80) {
+            k--;
+        }
+        if (k == 0) {
+            return;
+        }
+    }
+    memcpy(alert + len, SEP, sep);
+    memcpy(alert + len + sep, text, k);
+    alert[len + sep + k] = '\0';
+}
+
 void board_dir_clear(board_dir_data_t *d)
 {
     memset(d, 0, sizeof(*d));

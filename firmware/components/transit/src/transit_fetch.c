@@ -43,6 +43,8 @@ static void *cjson_psram_malloc(size_t size)
 #define URL_MAX             512
 
 #define WL_URL_BASE   "https://www.wienerlinien.at/ogd_realtime/monitor?"
+// Disruptions ("Störungen") of the requested lines come with the same response.
+#define WL_URL_INFO   "&activateTrafficInfo=stoerungkurz&activateTrafficInfo=stoerunglang"
 // ÖBB primary: HAFAS mgate (JSON). Has live data for every train that reports it (dTimeR),
 // also when on time. Needs the client ID of ÖBB's own web timetable (menuconfig).
 #define OEBB_MGATE_URL "https://fahrplan.oebb.at/bin/mgate.exe"
@@ -174,6 +176,19 @@ static void wl_on_dep(void *ctx, int rbl, const char *line, const char *towards,
     }
 }
 
+static void wl_on_info(void *ctx, const char *line, const char *title, const char *text)
+{
+    int *alerts = ctx;
+    for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
+        const board_row_cfg_t *cfg = &g_board_rows[r];
+        if (cfg->src == TRANSIT_SRC_WL && strcmp(cfg->line_match, line) == 0) {
+            board_alert_append(s_tmp[r].alert, sizeof(s_tmp[r].alert), board_alert_strip_line(text));
+            ESP_LOGI(TAG, "WL disruption %s: %s", line, title);
+            (*alerts)++;
+        }
+    }
+}
+
 static bool fetch_wl(void)
 {
     char url[URL_MAX];
@@ -191,16 +206,28 @@ static bool fetch_wl(void)
     if (!any) {
         return true;
     }
+    snprintf(url + n, sizeof(url) - n, "%s", WL_URL_INFO);
 
     if (!http_get(url, &s_body)) {
         return false;
     }
     memset(s_tmp, 0, sizeof(*s_tmp) * MAX_ROWS);
-    const int deps = wl_parse_monitor(s_body.data, s_body.len, wl_on_dep, NULL);
+    int alerts = 0;
+    const int deps = wl_parse_monitor(s_body.data, s_body.len, wl_on_dep, wl_on_info, &alerts);
     if (deps < 0) {
         ESP_LOGW(TAG, "WL: malformed response");
         return false;
     }
+#if CONFIG_TRANSIT_MOCK_DISRUPTIONS
+    // Testing: a disruption on U2 (warning triangle on the badge, banner in the detail view).
+    for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
+        if (g_board_rows[r].src == TRANSIT_SRC_WL && strcmp(g_board_rows[r].line_match, "U2") == 0) {
+            board_alert_append(s_tmp[r].alert, sizeof(s_tmp[r].alert),
+                               "Unregelmäßige Intervalle in beiden Richtungen. Grund: Schadhaftes "
+                               "Fahrzeug. (Test)");
+        }
+    }
+#endif
     // Timetable departures after the last live one of each direction (overview only).
     for (size_t r = 0; r < g_board_row_count && r < MAX_ROWS; r++) {
         for (int d = 0; d < BOARD_DIRS; d++) {
@@ -253,7 +280,7 @@ static int s_oebb_count;     // departures in the last update (all products), fo
 static int s_oebb_realtime;  // ... of which with live data
 static int s_oebb_cancelled; // ... and cancelled
 #if CONFIG_TRANSIT_MOCK_DISRUPTIONS
-#define MOCK_NOTE " - MOCK: 2nd cancelled, 3rd +4 min; O to Bruno-Marek-Allee: one departure at start + 60 min"
+#define MOCK_NOTE " - MOCK: 2nd cancelled, 3rd +4 min; O to Bruno-Marek-Allee: one departure at start + 60 min; U2 disruption"
 #else
 #define MOCK_NOTE ""
 #endif

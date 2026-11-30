@@ -266,13 +266,81 @@ static void wl_collect(void *ctx, int rbl, const char *line, const char *towards
     }
 }
 
+// Disruptions: captured 2026-11-30 ~19:30 CET with "U1: Schadhaftes Fahrzeug" active.
+typedef struct {
+    int  count;
+    char line[8];
+    char title[64];
+    char text[256];
+} info_t;
+
+static void info_collect(void *ctx, const char *line, const char *title, const char *text)
+{
+    info_t *i = ctx;
+    i->count++;
+    snprintf(i->line, sizeof(i->line), "%s", line);
+    snprintf(i->title, sizeof(i->title), "%s", title);
+    snprintf(i->text, sizeof(i->text), "%s", text);
+}
+
+static void dep_ignore(void *ctx, int rbl, const char *line, const char *towards, int64_t when, bool realtime,
+                       int barrier_free)
+{
+    (void)ctx, (void)rbl, (void)line, (void)towards, (void)when, (void)realtime, (void)barrier_free;
+}
+
+static void test_wl_traffic_info(const char *fixtures)
+{
+    size_t len;
+    char *json = read_file(fixtures, "wl_traffic_info.json", &len);
+    info_t i;
+    memset(&i, 0, sizeof(i));
+    CHECK(wl_parse_monitor(json, len, dep_ignore, info_collect, &i) > 0);
+    CHECK(i.count == 1);
+    CHECK(strcmp(i.line, "U1") == 0);
+    CHECK(strcmp(i.title, "U1: Schadhaftes Fahrzeug") == 0);
+    CHECK(strncmp(i.text, "Linie U1: Nach einer Fahrtbehinderung", 37) == 0);
+    printf("  WL disruption: %s -> %s\n", i.line, i.text);
+    free(json);
+
+    // Inactive and elevator notices are skipped; without a description the title is used.
+    const char *mini = "{\"data\":{\"monitors\":[],\"trafficInfos\":["
+                       "{\"status\":\"inactive\",\"title\":\"x\",\"relatedLines\":[\"U2\"]},"
+                       "{\"refTrafficInfoCategoryId\":3,\"title\":\"Aufzug\",\"relatedLines\":[\"U2\"]},"
+                       "{\"title\":\"U2: Polizeieinsatz\",\"relatedLines\":[\"U2\",\"O\"]}]}}";
+    memset(&i, 0, sizeof(i));
+    CHECK(wl_parse_monitor(mini, strlen(mini), dep_ignore, info_collect, &i) == 0);
+    CHECK(i.count == 2);  // U2 and O
+    CHECK(strcmp(i.line, "O") == 0 && strcmp(i.text, "U2: Polizeieinsatz") == 0);
+
+    // "Linie U1: " is dropped from the displayed text; anything else stays.
+    CHECK(strcmp(board_alert_strip_line("Linie U1: Nach einer Fahrtbehinderung"), "Nach einer Fahrtbehinderung") == 0);
+    CHECK(strcmp(board_alert_strip_line("Linie O:Umleitung"), "Umleitung") == 0);
+    CHECK(strcmp(board_alert_strip_line("Linie U2 fährt nicht"), "Linie U2 fährt nicht") == 0);
+    CHECK(strcmp(board_alert_strip_line("U1: Schadhaftes Fahrzeug"), "U1: Schadhaftes Fahrzeug") == 0);
+    CHECK(strcmp(board_alert_strip_line("Linie U1:"), "Linie U1:") == 0);  // nothing left: keep it
+
+    // Joining several texts: separator, no duplicates, cut at a UTF-8 boundary.
+    char a[24] = "";
+    board_alert_append(a, sizeof(a), "Eins");
+    board_alert_append(a, sizeof(a), "Eins");
+    CHECK(strcmp(a, "Eins") == 0);
+    board_alert_append(a, sizeof(a), "Zwei");
+    CHECK(strcmp(a, "Eins  +++  Zwei") == 0);
+    board_alert_append(a, sizeof(a), "\xC3\xA4\xC3\xA4\xC3\xA4\xC3\xA4");  // "ääää": no room left, dropped
+    CHECK(strcmp(a, "Eins  +++  Zwei") == 0);
+    char b[8] = "";
+    board_alert_append(b, sizeof(b), "ab\xC3\xA4\xC3\xA4\xC3\xA4");  // 8 bytes into 7: "abää" (6)
+    CHECK(strcmp(b, "ab\xC3\xA4\xC3\xA4") == 0);
+}
+
 static void test_wl(const char *fixtures)
 {
     size_t len;
     char *json = read_file(fixtures, "wl_praterstern.json", &len);
     collect_t c;
     memset(&c, 0, sizeof(c));
-    const int n = wl_parse_monitor(json, len, wl_collect, &c);
+    const int n = wl_parse_monitor(json, len, wl_collect, NULL, &c);
     CHECK(n > 0);
     CHECK(n == c.total);
     CHECK(c.empty_towards == 0);  // every departure has a destination
@@ -298,8 +366,8 @@ static void test_wl(const char *fixtures)
         }
     }
 
-    CHECK(wl_parse_monitor("{\"data\":{}}", 11, wl_collect, &c) == -1);
-    CHECK(wl_parse_monitor("not json", 8, wl_collect, &c) == -1);
+    CHECK(wl_parse_monitor("{\"data\":{}}", 11, wl_collect, NULL, &c) == -1);
+    CHECK(wl_parse_monitor("not json", 8, wl_collect, NULL, &c) == -1);
     free(json);
 }
 
@@ -650,6 +718,7 @@ int main(int argc, char **argv)
     test_ota_version();
     test_http_date();
     test_wl(fixtures);
+    test_wl_traffic_info(fixtures);
     test_oebb(fixtures);
     test_oebb_mgate(fixtures);
     test_wl_efa(fixtures);
