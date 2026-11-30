@@ -51,7 +51,8 @@ const board_row_cfg_t g_board_rows[] = {
         .dir = {
             // Southbound, filtered via Rennweg. Always labelled "Meidling"; airport trains
             // are marked with an aeroplane icon next to their time instead.
-            { .label = "Meidling",    .oebb_via = "8101433" },
+            // Stammstrecke closed southbound until October 2027 (for now: fixed text).
+            { .label = "Meidling",    .oebb_via = "8101433", .next_service = "Oktober 2027" },
             { .label = "Floridsdorf", .oebb_via = "1292101" },
         },
     },

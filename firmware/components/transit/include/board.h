@@ -9,7 +9,7 @@
 #define BOARD_DIRS       2   // [0] = default direction, [1] = opposite (shown after a tap)
 #define BOARD_MAX_DEPS   20  // departures kept per direction (room for the 16 in the detail view)
 #define BOARD_SHOW_DEPS  3   // departures shown per row
-#define BOARD_DETAIL_DEPS 16 // departures shown in the long-press overview (full screen)
+#define BOARD_DETAIL_DEPS 15 // departures shown in the long-press overview (below the clock)
 #define BOARD_LINE_LEN   8
 #define BOARD_DEST_LEN   40
 
@@ -27,6 +27,8 @@ typedef struct {
     const char *oebb_via;   // ÖBB: dirInput station ID that defines this direction
     char        wl_tt_dir;  // WL: this direction in the WL timetable, 'H' or 'R' (0 = none):
                             // scheduled departures fill the long-press overview after the live ones
+    const char *next_service;  // shown as "Nächste Abfahrt" when this direction has no departures
+                               // at all (e.g. "Oktober 2027" during a line closure), NULL = none
 } board_dir_cfg_t;
 
 typedef struct {

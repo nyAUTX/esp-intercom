@@ -74,6 +74,7 @@ static const lv_image_dsc_t *vehicle_icon(const board_row_cfg_t *cfg, const boar
 #define CLOCK_AFTER_MIN  45         // detail view: further away = clock time ("16:25") instead of minutes
 #define ROW_MAX_MIN      50         // home screen rows: minutes only, up to this far away
 #define OVERVIEW_CLOSE_S (30 * 60)
+#define OVERVIEW_TOP     128        // detail view starts below the header (clock + date)
 #define ICON_DIM_OPA     LV_OPA_30  // overview: train icon behind a "+N" delay, or not reachable  // long-press overview closes by itself after 30 minutes
 
 // --------------------------------------------------------------------------
@@ -157,6 +158,8 @@ static void ov_strike_draw(lv_event_t *e)
 }
 static lv_obj_t *s_ov_dest[BOARD_DETAIL_DEPS];
 static lv_obj_t *s_ov_empty;
+static lv_obj_t *s_ov_synced;
+static transit_status_t s_tstatus;  // last transit status (refresh_cb), for the detail view  // "Zuletzt aktualisiert um 14:32:05 (vor 20 s)"
 
 static const char *const WEEKDAY[] = { "Sonntag", "Montag", "Dienstag", "Mittwoch",
                                        "Donnerstag", "Freitag", "Samstag" };
@@ -427,7 +430,7 @@ static void on_overview_clicked(lv_event_t *e)
     overview_close();
 }
 
-static void overview_update(int64_t now, bool have_time)
+static void overview_update(int64_t now, bool have_time, const transit_status_t *st)
 {
     if (s_ov == NULL) {
         return;
@@ -492,6 +495,28 @@ static void overview_update(int64_t now, bool have_time)
     } else {
         lv_obj_add_flag(s_ov_empty, LV_OBJ_FLAG_HIDDEN);
     }
+
+    // When this row's source last delivered data.
+    const int64_t updated = cfg->src == TRANSIT_SRC_WL ? st->wl_updated : st->oebb_updated;
+    char buf[64];
+    if (updated == 0 || !have_time) {
+        snprintf(buf, sizeof(buf), "Noch keine Daten");
+    } else {
+        const time_t t = (time_t)updated;
+        struct tm tm;
+        localtime_r(&t, &tm);
+        const int64_t ago = now > updated ? now - updated : 0;
+        if (ago < 60) {
+            snprintf(buf, sizeof(buf), "Zuletzt aktualisiert um %02d:%02d:%02d (vor %d s)", tm.tm_hour, tm.tm_min,
+                     tm.tm_sec, (int)ago);
+        } else {
+            snprintf(buf, sizeof(buf), "Zuletzt aktualisiert um %02d:%02d:%02d (vor %d min)", tm.tm_hour,
+                     tm.tm_min, tm.tm_sec, (int)(ago / 60));
+        }
+    }
+    lv_label_set_text(s_ov_synced, buf);
+    const bool stale = updated == 0 || now - updated > STALE_AFTER_S;
+    lv_obj_set_style_text_color(s_ov_synced, lv_color_hex(stale ? COLOR_ERROR : COLOR_MUTED), 0);
 }
 
 static void overview_open(size_t i)
@@ -502,9 +527,10 @@ static void overview_open(size_t i)
     s_ov_dir = s_rows[i].dir;
     s_ov_opened = mono_s();
 
-    // Dimmed full-screen overlay on the top layer; a tap anywhere closes it.
+    // Overlay on the top layer below the header, so the clock stays visible; a tap on it closes it.
     s_ov = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(s_ov, lv_pct(100), lv_pct(100));
+    lv_obj_set_size(s_ov, lv_pct(100), lv_display_get_vertical_resolution(NULL) - OVERVIEW_TOP);
+    lv_obj_set_pos(s_ov, 0, OVERVIEW_TOP);
     lv_obj_remove_flag(s_ov, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(s_ov, lv_color_hex(0x000000), 0);
     lv_obj_set_style_bg_opa(s_ov, LV_OPA_COVER, 0);
@@ -513,7 +539,7 @@ static void overview_open(size_t i)
     lv_obj_set_style_pad_all(s_ov, 0, 0);
     lv_obj_add_event_cb(s_ov, on_overview_clicked, LV_EVENT_CLICKED, NULL);
 
-    // Full screen: 16 departures of 60 px fit with header and hint (1280 px).
+    // Rest of the screen below the clock: 15 departures of 60 px with header and sync line.
     lv_obj_t *panel = lv_obj_create(s_ov);
     make_unclickable(panel);  // taps fall through to the overlay -> close
     lv_obj_set_size(panel, lv_pct(100), lv_pct(100));
@@ -536,7 +562,7 @@ static void overview_open(size_t i)
     lv_obj_t *title = text_label(head, g_ui_font.title, COLOR_TEXT, "");
     lv_obj_set_flex_grow(title, 1);
     lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
-    lv_label_set_text_fmt(title, "Richtung %s", cfg->dir[s_ov_dir].label);
+    lv_label_set_text(title, cfg->dir[s_ov_dir].label);
     create_operator_logo(head, cfg);  // top right
 
     // Departure lines: [S3]  Hollabrunn ....... (rt) 12
@@ -590,11 +616,15 @@ static void overview_open(size_t i)
         }
     }
 
+    const char *next = cfg->dir[s_ov_dir].next_service;
     s_ov_empty = text_label(panel, g_ui_font.body, COLOR_MUTED, "Keine Abfahrten in dieser Richtung");
-    lv_obj_t *hint = text_label(panel, g_ui_font.small, COLOR_MUTED, "Antippen zum Schließen");
-    lv_obj_set_style_pad_top(hint, 8, 0);
+    if (next) {
+        lv_label_set_text_fmt(s_ov_empty, "Nächste Abfahrt: %s", next);
+    }
+    s_ov_synced = text_label(panel, g_ui_font.small, COLOR_MUTED, "");
+    lv_obj_set_style_pad_top(s_ov_synced, 8, 0);
 
-    overview_update((int64_t)time(NULL), net_time_synced());
+    overview_update((int64_t)time(NULL), net_time_synced(), &s_tstatus);
 }
 
 // --------------------------------------------------------------------------
@@ -723,7 +753,16 @@ static void update_row(size_t i, const board_row_data_t *data, int64_t now, bool
         // Nothing within ROW_MAX_MIN: when the next one goes (two lines: "Nächste Abfahrt",
         // then the time in the minutes font), or that there is none.
         const char *title = "keine Abfahrten";
-        if (n > 0) {
+        const char *next = g_board_rows[i].dir[r->dir].next_service;
+        if (n == 0 && next) {
+            // No trains at all in this direction (line closure): fixed text, e.g. "Oktober 2027".
+            if (strcmp(lv_label_get_text(r->empty_time), next) != 0) {
+                lv_label_set_text(r->empty_time, next);
+            }
+            lv_obj_set_style_text_color(r->empty_time, lv_color_hex(COLOR_TEXT), 0);
+            lv_obj_remove_flag(r->empty_time, LV_OBJ_FLAG_HIDDEN);
+            title = "Nächste Abfahrt";
+        } else if (n > 0) {
             const time_t t = (time_t)deps[0]->when;
             struct tm tm;
             localtime_r(&t, &tm);
@@ -840,7 +879,8 @@ static void refresh_cb(lv_timer_t *t)
         const bool stale = updated == 0 || now - updated > STALE_AFTER_S;
         update_row(i, &s_snapshot[i], now, have_time && updated != 0, stale);
     }
-    overview_update(now, have_time);
+    s_tstatus = st;
+    overview_update(now, have_time, &st);
     controls_update();
     ui_brightness_tick();
     update_status(&st, now, have_time);
@@ -1230,7 +1270,13 @@ static void controls_update(void)
 
 static void on_header_long_pressed(lv_event_t *e)
 {
+    overview_close();  // it sits on the top layer and would cover the settings screen
     ui_settings_open();
+}
+
+static void on_header_short_clicked(lv_event_t *e)
+{
+    overview_close();  // a tap on the clock leaves the detail view too
 }
 
 void ui_init(void)
@@ -1273,6 +1319,7 @@ void ui_init(void)
     lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_add_event_cb(header, on_header_long_pressed, LV_EVENT_LONG_PRESSED, NULL);
+    lv_obj_add_event_cb(header, on_header_short_clicked, LV_EVENT_SHORT_CLICKED, NULL);
 
     s_time = text_label(header, g_ui_font.clock, COLOR_TEXT, "--:--");
     s_date = text_label(header, g_ui_font.date, COLOR_MUTED, "");
