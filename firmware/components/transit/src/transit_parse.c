@@ -20,7 +20,49 @@ static const cJSON *path(const cJSON *node, const char *const *keys, size_t n)
 #define PATH(node, ...) \
     path((node), (const char *const[]){ __VA_ARGS__ }, sizeof((const char *const[]){ __VA_ARGS__ }) / sizeof(char *))
 
-int wl_parse_monitor(const char *json, size_t len, wl_dep_cb_t cb, void *ctx)
+// Disruptions ("trafficInfos") of a WL monitor response, once per related line.
+static void wl_traffic_infos(const cJSON *infos, wl_info_cb_t cb, void *ctx)
+{
+    const cJSON *info;
+    cJSON_ArrayForEach(info, infos) {
+        const cJSON *status = cJSON_GetObjectItemCaseSensitive(info, "status");
+        if (cJSON_IsString(status) && strcmp(status->valuestring, "active") != 0) {
+            continue;
+        }
+        const cJSON *cat = cJSON_GetObjectItemCaseSensitive(info, "refTrafficInfoCategoryId");
+        if (cJSON_IsNumber(cat) && cat->valueint == 3) {
+            continue;  // elevator out of service ("aufzugsinfo"), not a line disruption
+        }
+        const cJSON *title = cJSON_GetObjectItemCaseSensitive(info, "title");
+        // German text: languages[].de.descriptionPlain, else the plain description.
+        const cJSON *text = NULL;
+        const cJSON *lang;
+        cJSON_ArrayForEach(lang, cJSON_GetObjectItemCaseSensitive(info, "languages")) {
+            const cJSON *de = PATH(lang, "de", "descriptionPlain");
+            if (cJSON_IsString(de) && de->valuestring[0]) {
+                text = de;
+                break;
+            }
+        }
+        if (text == NULL) {
+            text = cJSON_GetObjectItemCaseSensitive(info, "description");
+        }
+        const char *t = cJSON_IsString(text) && text->valuestring[0] ? text->valuestring
+                        : cJSON_IsString(title)                     ? title->valuestring
+                                                                    : NULL;
+        if (t == NULL) {
+            continue;
+        }
+        const cJSON *line;
+        cJSON_ArrayForEach(line, cJSON_GetObjectItemCaseSensitive(info, "relatedLines")) {
+            if (cJSON_IsString(line)) {
+                cb(ctx, line->valuestring, cJSON_IsString(title) ? title->valuestring : "", t);
+            }
+        }
+    }
+}
+
+int wl_parse_monitor(const char *json, size_t len, wl_dep_cb_t cb, wl_info_cb_t info_cb, void *ctx)
 {
     cJSON *root = cJSON_ParseWithLength(json, len);
     if (root == NULL) {
@@ -81,6 +123,9 @@ int wl_parse_monitor(const char *json, size_t len, wl_dep_cb_t cb, void *ctx)
                 count++;
             }
         }
+    }
+    if (info_cb) {
+        wl_traffic_infos(PATH(root, "data", "trafficInfos"), info_cb, ctx);
     }
     cJSON_Delete(root);
     return count;

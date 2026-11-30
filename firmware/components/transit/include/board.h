@@ -61,8 +61,11 @@ typedef struct {
     int         count;
 } board_dir_data_t;
 
+#define BOARD_ALERT_LEN 512  // disruption text(s) of a row, UTF-8
+
 typedef struct {
     board_dir_data_t dir[BOARD_DIRS];
+    char             alert[BOARD_ALERT_LEN];  // WL: current disruption(s) of the line, "" = none
 } board_row_data_t;
 
 // Station configuration (board_config.c).
@@ -73,6 +76,18 @@ extern const char *const     g_board_wl_stop;        // WL timetable (EFA) stop 
 extern const int             g_board_min_minutes;    // hide departures sooner than this
 
 void board_dir_clear(board_dir_data_t *d);
+
+/**
+ * Add a disruption text to a row's alert line: joined with "  +++  ", the same text only
+ * once; whatever doesn't fit is cut at a character boundary.
+ */
+void board_alert_append(char *alert, size_t cap, const char *text);
+
+/**
+ * The disruption text without a leading "Linie U1: " (the badge already shows the line).
+ * Returns a pointer into text, or text itself when there is no such prefix.
+ */
+const char *board_alert_strip_line(const char *text);
 
 /**
  * Insert a departure keeping the list sorted; drops the latest when full.

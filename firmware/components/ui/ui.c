@@ -91,6 +91,7 @@ typedef struct {
     const lv_font_t *font;
     const lv_font_t *clock_font;  // smaller font for clock times ("16:25"), so they fit the cell
     int clock_after;              // minutes; further away: clock time (cancelled trains: always)
+    int32_t w;        // cell width (known before the first layout, unlike lv_obj_get_width)
     int32_t h;        // cell height
     int32_t num_y;    // vertical offset of the number from centre
 } min_cell_t;
@@ -98,6 +99,7 @@ typedef struct {
 typedef struct {
     lv_obj_t  *row;
     lv_obj_t  *label;
+    lv_obj_t  *alert;       // warning triangle on the badge: the line has a disruption
     min_cell_t cell[BOARD_SHOW_DEPS];
     lv_obj_t  *empty;       // instead of the times: two lines, right-aligned
     lv_obj_t  *empty_title; //   "Nächste Abfahrt" / "keine Abfahrten" (small, grey)
@@ -159,7 +161,24 @@ static void ov_strike_draw(lv_event_t *e)
 static lv_obj_t *s_ov_dest[BOARD_DETAIL_DEPS];
 static lv_obj_t *s_ov_empty;
 static lv_obj_t *s_ov_synced;
-static transit_status_t s_tstatus;  // last transit status (refresh_cb), for the detail view  // "Zuletzt aktualisiert um 14:32:05 (vor 20 s)"
+static transit_status_t s_tstatus;  // last transit status (refresh_cb), for the detail view
+static lv_obj_t *s_ov_alert;        // warning triangle on the header badge
+static lv_obj_t *s_ov_banner;       // yellow disruption banner at the bottom (scrolling text)
+static lv_obj_t *s_ov_banner_lbl;
+
+// What a detail-view line shows; the line is only rebuilt when this changes.
+typedef struct {
+    int64_t when;
+    int     mins;
+    int16_t delay;
+    uint8_t vehicle;
+    int8_t  barrier_free;
+    bool    realtime, cancelled, unreachable, star;
+    char    line[BOARD_LINE_LEN];
+    char    dest[BOARD_DEST_LEN];
+} ov_key_t;
+static ov_key_t s_ov_key[BOARD_DETAIL_DEPS];
+static bool s_ov_key_valid[BOARD_DETAIL_DEPS];  // "Zuletzt aktualisiert um 14:32:05 (vor 20 s)"
 
 static const char *const WEEKDAY[] = { "Sonntag", "Montag", "Dienstag", "Mittwoch",
                                        "Donnerstag", "Freitag", "Samstag" };
@@ -244,6 +263,7 @@ static void min_cell_create(min_cell_t *c, lv_obj_t *parent, const lv_font_t *fo
     c->font = font;
     c->clock_font = clock_font;
     c->clock_after = CLOCK_AFTER_MIN;
+    c->w = w;
     c->h = h;
     c->num_y = num_y;
 
@@ -342,7 +362,7 @@ static void min_cell_set(min_cell_t *c, const board_dep_t *d, int64_t now, bool 
         const int32_t icon_w = RT_ICON + RT_GAP - 1;
         // Left of the number or clock time, at its top - but never past the cell's left edge
         // (it would be clipped).
-        const int32_t room = lv_obj_get_width(c->box) - icon_w;
+        const int32_t room = c->w - icon_w;
         const int32_t x = LV_MIN(inset + gw + RT_GAP, room + RT_GAP - 1);
         // Clearly no room beside the text (clock time in a narrow home-screen cell): a bit
         // higher, so the icon doesn't cover the first digit. A few px of overlap (wide numbers
@@ -357,7 +377,7 @@ static void min_cell_set(min_cell_t *c, const board_dep_t *d, int64_t now, bool 
     if (airport) {
         lv_obj_remove_flag(c->plane, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_style_image_recolor(c->plane, lv_color_hex(color), 0);
-        lv_obj_align(c->plane, LV_ALIGN_TOP_RIGHT, -LV_MIN(inset + gw + 1, lv_obj_get_width(c->box) - 22),
+        lv_obj_align(c->plane, LV_ALIGN_TOP_RIGHT, -LV_MIN(inset + gw + 1, c->w - 22),
                      baseline - 22);
     } else {
         lv_obj_add_flag(c->plane, LV_OBJ_FLAG_HIDDEN);
@@ -378,6 +398,90 @@ static const lv_image_dsc_t *badge_lettering(const char *badge)
  * official lettering; wider if it would not fit), or a logo image when the row configures
  * one (S-Bahn).
  */
+// --------------------------------------------------------------------------
+// Disruption warning: triangle with "!" (badge corner: yellow on a dark outline; banner:
+// dark on the yellow background)
+// --------------------------------------------------------------------------
+
+#define COLOR_ALERT    0xFFCC00
+#define COLOR_ALERT_FG 0x111111
+#define ALERT_W        36
+#define ALERT_H        32
+#define BANNER_SPEED   90  // px per second
+
+static void alert_tri_draw(lv_event_t *e)
+{
+    const bool on_banner = (bool)(intptr_t)lv_event_get_user_data(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t a;
+    lv_obj_get_coords(lv_event_get_target_obj(e), &a);
+    const int32_t cx = (a.x1 + a.x2) / 2;
+
+    lv_draw_triangle_dsc_t t;
+    lv_draw_triangle_dsc_init(&t);
+    int32_t inset = 0;
+    if (!on_banner) {
+        // Dark outline, so the yellow stands out on any badge colour.
+        t.color = lv_color_hex(COLOR_ROW);
+        t.p[0].x = cx, t.p[0].y = a.y1;
+        t.p[1].x = a.x2, t.p[1].y = a.y2;
+        t.p[2].x = a.x1, t.p[2].y = a.y2;
+        lv_draw_triangle(layer, &t);
+        inset = 3;
+    }
+    t.color = lv_color_hex(on_banner ? COLOR_ALERT_FG : COLOR_ALERT);
+    t.p[0].x = cx, t.p[0].y = a.y1 + inset * 2;
+    t.p[1].x = a.x2 - inset * 3 / 2, t.p[1].y = a.y2 - inset;
+    t.p[2].x = a.x1 + inset * 3 / 2, t.p[2].y = a.y2 - inset;
+    lv_draw_triangle(layer, &t);
+
+    // "!": bar and dot.
+    lv_draw_rect_dsc_t r;
+    lv_draw_rect_dsc_init(&r);
+    r.bg_color = lv_color_hex(on_banner ? COLOR_ALERT : COLOR_ALERT_FG);
+    r.radius = 2;
+    const lv_area_t bar = {cx - 2, a.y1 + inset + 11, cx + 1, a.y2 - inset - 10};
+    const lv_area_t dot = {cx - 2, a.y2 - inset - 7, cx + 1, a.y2 - inset - 4};
+    lv_draw_rect(layer, &r, &bar);
+    lv_draw_rect(layer, &r, &dot);
+}
+
+static lv_obj_t *alert_icon_create(lv_obj_t *parent, bool on_banner)
+{
+    lv_obj_t *o = plain_container(parent);
+    lv_obj_set_size(o, ALERT_W, ALERT_H);
+    lv_obj_add_event_cb(o, alert_tri_draw, LV_EVENT_DRAW_MAIN, (void *)(intptr_t)on_banner);
+    return o;
+}
+
+// Hidden triangle at the badge's bottom-right corner, slightly outside it. A sibling of the
+// badge, not a child: LVGL redraws a child only within its parent's area, so the part
+// outside the badge would stay blank.
+static lv_obj_t *badge_alert_create(lv_obj_t *badge)
+{
+    lv_obj_t *o = alert_icon_create(lv_obj_get_parent(badge), false);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_FLOATING);  // not part of the parent's flex layout
+    lv_obj_align_to(o, badge, LV_ALIGN_BOTTOM_RIGHT, 10, 10);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    return o;
+}
+
+// Set a label's text only when it differs: every set redraws the label (and, in the detail
+// view, a redraw each second makes the scrolling banner stutter).
+static void set_text(lv_obj_t *label, const char *text)
+{
+    if (strcmp(lv_label_get_text(label), text) != 0) {
+        lv_label_set_text(label, text);
+    }
+}
+
+static void show_if(lv_obj_t *o, bool show)
+{
+    if (show == lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_set_flag(o, LV_OBJ_FLAG_HIDDEN, !show);
+    }
+}
+
 static lv_obj_t *create_badge(lv_obj_t *parent, const board_row_cfg_t *cfg)
 {
     lv_obj_t *badge = plain_container(parent);
@@ -417,11 +521,16 @@ static void create_operator_logo(lv_obj_t *parent, const board_row_cfg_t *cfg)
 // Long-press overview: next BOARD_DETAIL_DEPS departures with line + destination
 // --------------------------------------------------------------------------
 
+static lv_timer_t *s_refresh_timer;
+
 static void overview_close(void)
 {
     if (s_ov) {
         lv_obj_delete_async(s_ov);  // may run inside the overlay's own click event
         s_ov = NULL;
+        if (s_refresh_timer) {
+            lv_timer_ready(s_refresh_timer);  // rows paused while it was open: update them now
+        }
     }
 }
 
@@ -441,21 +550,43 @@ static void overview_update(int64_t now, bool have_time, const transit_status_t 
     }
     const board_row_cfg_t *cfg = &g_board_rows[s_ov_row];
     const board_dep_t *deps[BOARD_DETAIL_DEPS];
+    // Disruption: banner at the bottom, which takes the place of the last departure.
+    const char *alert = s_snapshot[s_ov_row].alert;
+    const bool has_alert = alert[0] != '\0';
+    const int max = has_alert ? BOARD_DETAIL_DEPS - 1 : BOARD_DETAIL_DEPS;
     // Everything still to come (min 0); the ones that can't be reached on foot are grey.
-    const int n = have_time ? board_detail_deps(&s_snapshot[s_ov_row].dir[s_ov_dir], now, deps, BOARD_DETAIL_DEPS)
-                            : 0;
+    const int n = have_time ? board_detail_deps(&s_snapshot[s_ov_row].dir[s_ov_dir], now, deps, max) : 0;
     for (int k = 0; k < BOARD_DETAIL_DEPS; k++) {
         if (k >= n) {
-            lv_obj_add_flag(s_ov_item[k], LV_OBJ_FLAG_HIDDEN);
+            show_if(s_ov_item[k], false);
+            s_ov_key_valid[k] = false;
             continue;
         }
-        lv_obj_remove_flag(s_ov_item[k], LV_OBJ_FLAG_HIDDEN);
+        show_if(s_ov_item[k], true);
         // Can't be reached on foot any more: time, train icon and delay greyed out.
         const bool unreachable = deps[k]->when - now < (int64_t)g_board_min_minutes * 60;
+        ov_key_t key;
+        memset(&key, 0, sizeof(key));
+        key.when = deps[k]->when;
+        key.mins = (int)((deps[k]->when - now) / 60);
+        key.delay = deps[k]->delay;
+        key.vehicle = deps[k]->vehicle;
+        key.barrier_free = deps[k]->barrier_free;
+        key.realtime = deps[k]->realtime;
+        key.cancelled = deps[k]->cancelled;
+        key.unreachable = unreachable;
+        key.star = key.mins <= 0 && s_star_phase;  // "departing now" asterisk alternates
+        memcpy(key.line, deps[k]->line, sizeof(key.line));
+        memcpy(key.dest, deps[k]->dest, sizeof(key.dest));
+        if (s_ov_key_valid[k] && memcmp(&key, &s_ov_key[k], sizeof(key)) == 0) {
+            continue;  // unchanged: leave it alone (no redraw)
+        }
+        s_ov_key[k] = key;
+        s_ov_key_valid[k] = true;
         if (s_ov_line[k]) {
             // S-Bahn lines in the row colour, regional trains (REX ...) in OEBB red.
             const bool sbahn = deps[k]->line[0] == 'S';
-            lv_label_set_text(s_ov_line[k], deps[k]->line[0] ? deps[k]->line : cfg->badge);
+            set_text(s_ov_line[k], deps[k]->line[0] ? deps[k]->line : cfg->badge);
             lv_obj_set_style_bg_color(lv_obj_get_parent(s_ov_line[k]),
                                       lv_color_hex(sbahn ? cfg->badge_bg : COLOR_OEBB_RED), 0);
         }
@@ -482,7 +613,7 @@ static void overview_update(int64_t now, bool have_time, const transit_status_t 
                 lv_obj_add_flag(s_ov_delay[k], LV_OBJ_FLAG_HIDDEN);
             }
         }
-        lv_label_set_text(s_ov_dest[k], deps[k]->dest);
+        set_text(s_ov_dest[k], deps[k]->dest);
         if (s_ov_cancelled[k] != deps[k]->cancelled) {
             s_ov_cancelled[k] = deps[k]->cancelled;
             lv_obj_invalidate(s_ov_item[k]);
@@ -490,10 +621,17 @@ static void overview_update(int64_t now, bool have_time, const transit_status_t 
         min_cell_set(&s_ov_cell[k], deps[k], now, unreachable, board_dep_to_airport(deps[k], cfg->airport_lines),
                      !cfg->hide_access);
     }
-    if (n == 0) {
-        lv_obj_remove_flag(s_ov_empty, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_add_flag(s_ov_empty, LV_OBJ_FLAG_HIDDEN);
+    show_if(s_ov_empty, n == 0);
+
+    show_if(s_ov_alert, has_alert);
+    show_if(s_ov_banner, has_alert);
+    if (has_alert && strcmp(lv_label_get_text(s_ov_banner_lbl), alert) != 0) {
+        // Constant scroll speed: the duration covers the whole text width (set before the text,
+        // which restarts the animation - so only when the text changes).
+        lv_point_t sz;
+        lv_text_get_size(&sz, alert, g_ui_font.body, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_obj_set_style_anim_duration(s_ov_banner_lbl, (uint32_t)(sz.x + 60) * 1000 / BANNER_SPEED, 0);
+        lv_label_set_text(s_ov_banner_lbl, alert);
     }
 
     // When this row's source last delivered data.
@@ -514,9 +652,12 @@ static void overview_update(int64_t now, bool have_time, const transit_status_t 
                      tm.tm_min, tm.tm_sec, (int)(ago / 60));
         }
     }
-    lv_label_set_text(s_ov_synced, buf);
+    set_text(s_ov_synced, buf);
     const bool stale = updated == 0 || now - updated > STALE_AFTER_S;
-    lv_obj_set_style_text_color(s_ov_synced, lv_color_hex(stale ? COLOR_ERROR : COLOR_MUTED), 0);
+    const lv_color_t sync_color = lv_color_hex(stale ? COLOR_ERROR : COLOR_MUTED);
+    if (!lv_color_eq(lv_obj_get_style_text_color(s_ov_synced, 0), sync_color)) {
+        lv_obj_set_style_text_color(s_ov_synced, sync_color, 0);
+    }
 }
 
 static void overview_open(size_t i)
@@ -526,6 +667,7 @@ static void overview_open(size_t i)
     s_ov_row = i;
     s_ov_dir = s_rows[i].dir;
     s_ov_opened = mono_s();
+    memset(s_ov_key_valid, 0, sizeof(s_ov_key_valid));
 
     // Overlay on the top layer below the header, so the clock stays visible; a tap on it closes it.
     s_ov = lv_obj_create(lv_layer_top());
@@ -558,7 +700,7 @@ static void overview_open(size_t i)
     lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(head, 20, 0);
     lv_obj_set_style_pad_bottom(head, 24, 0);  // some air between the title line and the list
-    create_badge(head, cfg);
+    s_ov_alert = badge_alert_create(create_badge(head, cfg));
     lv_obj_t *title = text_label(head, g_ui_font.title, COLOR_TEXT, "");
     lv_obj_set_flex_grow(title, 1);
     lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
@@ -624,6 +766,26 @@ static void overview_open(size_t i)
     s_ov_synced = text_label(panel, g_ui_font.small, COLOR_MUTED, "");
     lv_obj_set_style_pad_top(s_ov_synced, 8, 0);
 
+    // Disruption banner, pinned to the bottom (outside the flex layout): one line of text
+    // scrolling from right to left.
+    s_ov_banner = plain_container(panel);
+    lv_obj_add_flag(s_ov_banner, LV_OBJ_FLAG_FLOATING);
+    lv_obj_set_size(s_ov_banner, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_align(s_ov_banner, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_bg_opa(s_ov_banner, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(s_ov_banner, lv_color_hex(COLOR_ALERT), 0);
+    lv_obj_set_style_radius(s_ov_banner, 12, 0);
+    lv_obj_set_style_pad_hor(s_ov_banner, 16, 0);
+    lv_obj_set_style_pad_ver(s_ov_banner, 10, 0);
+    lv_obj_set_style_pad_column(s_ov_banner, 14, 0);
+    lv_obj_set_flex_flow(s_ov_banner, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_ov_banner, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    alert_icon_create(s_ov_banner, true);
+    s_ov_banner_lbl = text_label(s_ov_banner, g_ui_font.body, COLOR_ALERT_FG, "");
+    lv_obj_set_flex_grow(s_ov_banner_lbl, 1);
+    lv_label_set_long_mode(s_ov_banner_lbl, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+    lv_obj_add_flag(s_ov_banner, LV_OBJ_FLAG_HIDDEN);
+
     overview_update((int64_t)time(NULL), net_time_synced(), &s_tstatus);
 }
 
@@ -680,7 +842,7 @@ static void build_row(lv_obj_t *parent, size_t i)
     lv_obj_add_event_cb(r->row, on_row_clicked, LV_EVENT_SHORT_CLICKED, (void *)(uintptr_t)i);
     lv_obj_add_event_cb(r->row, on_row_long_pressed, LV_EVENT_LONG_PRESSED, (void *)(uintptr_t)i);
 
-    create_badge(r->row, cfg);
+    r->alert = badge_alert_create(create_badge(r->row, cfg));
 
     r->label = text_label(r->row, g_ui_font.label, COLOR_TEXT, "");
     lv_obj_set_flex_grow(r->label, 1);
@@ -713,6 +875,7 @@ static void update_row(size_t i, const board_row_data_t *data, int64_t now, bool
 {
     row_ui_t *r = &s_rows[i];
     const board_dep_t *deps[BOARD_SHOW_DEPS];
+    show_if(r->alert, data->alert[0] != '\0');
 
     // Default direction: the configured one (0), unless it has nothing reachable while the
     // opposite does (e.g. S-Bahn to Rennweg during the Stammstrecke closure). Re-evaluated
@@ -837,7 +1000,7 @@ static void update_status(const transit_status_t *st, int64_t now, bool have_tim
             const bool wl_bad = st->wl_updated == 0 || now - st->wl_updated > 120;
             const bool ob_bad = st->oebb_updated == 0 || now - st->oebb_updated > 240;
             if (!wl_bad && !ob_bad) {
-                lv_obj_add_flag(s_status, LV_OBJ_FLAG_HIDDEN);
+                show_if(s_status, false);
                 return;
             }
             snprintf(buf, sizeof(buf), "Keine aktuellen Daten von %s",
@@ -845,8 +1008,8 @@ static void update_status(const transit_status_t *st, int64_t now, bool have_tim
         }
         break;
     }
-    lv_label_set_text(s_status, buf);
-    lv_obj_remove_flag(s_status, LV_OBJ_FLAG_HIDDEN);
+    set_text(s_status, buf);
+    show_if(s_status, true);
 }
 
 static void controls_update(void);
@@ -862,18 +1025,22 @@ static void refresh_cb(lv_timer_t *t)
         struct tm tm;
         const time_t tt = (time_t)now;
         localtime_r(&tt, &tm);
-        lv_label_set_text_fmt(s_time, "%02d:%02d", tm.tm_hour, tm.tm_min);
-        lv_label_set_text_fmt(s_date, "%s, %d. %s %d", WEEKDAY[tm.tm_wday], tm.tm_mday,
-                              MONTH[tm.tm_mon], tm.tm_year + 1900);
+        char buf[64];
+        snprintf(buf, sizeof(buf), "%02d:%02d", tm.tm_hour, tm.tm_min);
+        set_text(s_time, buf);
+        snprintf(buf, sizeof(buf), "%s, %d. %s %d", WEEKDAY[tm.tm_wday], tm.tm_mday, MONTH[tm.tm_mon],
+                 tm.tm_year + 1900);
+        set_text(s_date, buf);
     } else {
-        lv_label_set_text(s_time, "--:--");
-        lv_label_set_text(s_date, "");
+        set_text(s_time, "--:--");
+        set_text(s_date, "");
     }
 
     transit_status_t st;
     transit_snapshot(s_snapshot, MAX_ROWS, &st);
 
-    for (size_t i = 0; i < s_row_count; i++) {
+    // Rows only while visible: under the detail view their updates would still be redrawn.
+    for (size_t i = 0; i < s_row_count && s_ov == NULL; i++) {
         const bool wl = g_board_rows[i].src == TRANSIT_SRC_WL;
         const int64_t updated = wl ? st.wl_updated : st.oebb_updated;
         const bool stale = updated == 0 || now - updated > STALE_AFTER_S;
@@ -1352,7 +1519,7 @@ void ui_init(void)
     lv_obj_align(s_status, LV_ALIGN_BOTTOM_LEFT, 32, -28);
 
     refresh_cb(NULL);
-    lv_timer_create(refresh_cb, 1000, NULL);
+    s_refresh_timer = lv_timer_create(refresh_cb, 1000, NULL);
 
     bsp_display_unlock();
 }

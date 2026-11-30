@@ -13,11 +13,20 @@ typedef void (*wl_dep_cb_t)(void *ctx, int rbl, const char *line, const char *to
                             int64_t when, bool realtime, int barrier_free);
 
 /**
+ * Called once per affected line of a disruption ("Störung") in a Wiener Linien monitor
+ * response (requested with activateTrafficInfo=stoerungkurz/stoerunglang).
+ * title: e.g. "U1: Schadhaftes Fahrzeug"; text: the German description.
+ */
+typedef void (*wl_info_cb_t)(void *ctx, const char *line, const char *title, const char *text);
+
+/**
  * Parse a Wiener Linien /ogd_realtime/monitor response.
  * Uses timeReal when present (realtime = true), else timePlanned.
+ * info_cb (may be NULL) gets the active disruptions, once per related line; elevator
+ * notices are skipped.
  * Returns the number of departures reported, or -1 on a malformed response.
  */
-int wl_parse_monitor(const char *json, size_t len, wl_dep_cb_t cb, void *ctx);
+int wl_parse_monitor(const char *json, size_t len, wl_dep_cb_t cb, wl_info_cb_t info_cb, void *ctx);
 
 /**
  * Called once per departure in a Wiener Linien timetable (EFA departure monitor) response.
