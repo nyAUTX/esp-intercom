@@ -2,20 +2,18 @@
 
 Departure monitor (Wiener Linien + ÖBB) and Fermax 4+N intercom replacement, built on the Waveshare ESP32-P4-WIFI6-Touch-LCD-5 (5" touch display, 720×1280).
 
-<table>
-  <tr>
-    <td align="center"><img src="docs/images/home.png" width="260" alt="Home screen: clock, four departure rows (U2, U1, O, S-Bahn), Home Assistant buttons, door opener and doorbell"></td>
-    <td align="center"><img src="docs/images/detail-u2-disruption.png" width="260" alt="U2 detail view towards Karlsplatz with the next departures and a yellow disruption banner"></td>
-    <td align="center"><img src="docs/images/detail-sbahn.png" width="260" alt="S-Bahn detail view towards Floridsdorf with lines, train types, a cancelled and a delayed train"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Home screen</b></td>
-    <td align="center"><b>U2 with a disruption</b></td>
-    <td align="center"><b>S-Bahn</b></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/images/home.png" width="30%" alt="Home screen: clock, four departure rows (U2, U1, O, S-Bahn), Home Assistant buttons, door opener and doorbell">
+  &nbsp;
+  <img src="docs/images/detail-u2-disruption.png" width="30%" alt="U2 detail view towards Karlsplatz with the next departures and a yellow disruption banner">
+  &nbsp;
+  <img src="docs/images/detail-sbahn.png" width="30%" alt="S-Bahn detail view towards Floridsdorf with lines, train types, a cancelled and a delayed train">
+</p>
 
-<sub>Screenshots from the PC simulator (`firmware/sim`), with recorded data and the test disruptions switched on.</sub>
+<p align="center">
+  <b>Home screen</b> · <b>U2 with a disruption</b> · <b>S-Bahn</b><br>
+  <sub>Screenshots from the PC simulator (<code>firmware/sim</code>), with recorded data and the test disruptions switched on.</sub>
+</p>
 
 ## What it does
 
