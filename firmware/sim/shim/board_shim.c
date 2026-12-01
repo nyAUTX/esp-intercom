@@ -88,7 +88,10 @@ bool net_get_rssi(int *rssi)
 
 bool net_time_synced(void)
 {
-    return g_sim.wifi == NET_STATE_CONNECTED;  // the PC clock is right; on the board it needs SNTP
+    // The PC clock is right; on the board SNTP sets it once Wi-Fi is up, and it stays set.
+    static bool synced;
+    synced |= g_sim.wifi == NET_STATE_CONNECTED;
+    return synced;
 }
 
 void net_get_ssid(char *out, size_t out_size)
@@ -191,7 +194,10 @@ esp_err_t ha_mqtt_start(const ha_callbacks_t *cb, bool has_light_sensor)
 
 ha_state_t ha_mqtt_state(void)
 {
-    return s_broker[0] ? HA_STATE_CONNECTED : HA_STATE_DISABLED;
+    if (!s_broker[0]) {
+        return HA_STATE_DISABLED;
+    }
+    return g_sim.ha_connected && g_sim.wifi == NET_STATE_CONNECTED ? HA_STATE_CONNECTED : HA_STATE_CONNECTING;
 }
 
 const char *ha_mqtt_broker(void) { return s_broker; }

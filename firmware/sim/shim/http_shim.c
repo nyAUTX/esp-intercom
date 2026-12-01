@@ -244,5 +244,9 @@ out:
 esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
 {
     c->status = 0;
+    // "offline" switches of the control window: the request fails like a dead connection.
+    if ((g_sim.wl_offline && strstr(c->url, "wienerlinien.at")) || (g_sim.oebb_offline && strstr(c->url, "oebb.at"))) {
+        return ESP_ERR_TIMEOUT;
+    }
     return g_sim.fixtures ? perform_fixture(c) : perform_live(c);
 }

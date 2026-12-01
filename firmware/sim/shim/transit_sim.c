@@ -1,6 +1,6 @@
 // Transit glue for the simulator:
-//  - transit_start / transit_snapshot pick the normal or the mock build of transit_fetch.c
-//    (compiled twice, see CMakeLists.txt) according to --mock.
+//  - transit_fetch.c is built with CONFIG_TRANSIT_MOCK_DISRUPTIONS; sim_mock_enabled() tells
+//    it which of its mocks are switched on (control window, --mock).
 //  - transit_fetch.c calls the parsers through the sim_* wrappers below. With live data they
 //    pass straight through. With --fixtures they shift every departure by the same amount so
 //    the recorded responses (captured on different days) start "now": the first departure of
@@ -13,22 +13,9 @@
 #include "transit.h"
 #include "transit_parse.h"
 
-esp_err_t transit_start_real(void);
-esp_err_t transit_start_mock(void);
-void transit_snapshot_real(board_row_data_t *rows, size_t max_rows, transit_status_t *status);
-void transit_snapshot_mock(board_row_data_t *rows, size_t max_rows, transit_status_t *status);
-
-esp_err_t transit_start(void)
+bool sim_mock_enabled(sim_mock_t mock)
 {
-    if (g_sim.mock) {
-        ESP_LOGW("transit", "MOCK disruptions on (CONFIG_TRANSIT_MOCK_DISRUPTIONS)");
-    }
-    return g_sim.mock ? transit_start_mock() : transit_start_real();
-}
-
-void transit_snapshot(board_row_data_t *rows, size_t max_rows, transit_status_t *status)
-{
-    (g_sim.mock ? transit_snapshot_mock : transit_snapshot_real)(rows, max_rows, status);
+    return mock < SIM_MOCK_COUNT && g_sim.mock[mock];
 }
 
 // ---------------------------------------------------------------------------

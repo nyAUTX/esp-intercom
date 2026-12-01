@@ -132,23 +132,12 @@ configure_file(${SIM}/fonts.S.in ${CMAKE_CURRENT_BINARY_DIR}/fonts.S @ONLY)
 set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/fonts.S PROPERTIES
     OBJECT_DEPENDS "${FONT_MONTSERRAT};${FONT_MDI}")
 
-# transit_fetch.c twice: as on the board, and with CONFIG_TRANSIT_MOCK_DISRUPTIONS (--mock
-# picks it at run time). The parser calls go through shim/transit_sim.c, which can shift the
-# times of fixture responses to "now".
-set(PARSE_RENAMES
-    "wl_parse_monitor=sim_wl_parse_monitor"
-    "wl_parse_efa_dm=sim_wl_parse_efa_dm"
-    "oebb_parse_stboard=sim_oebb_parse_stboard"
-    "oebb_parse_mgate=sim_oebb_parse_mgate")
-foreach(variant real mock)
-    add_library(transit_fetch_${variant} OBJECT ${FW}/components/transit/src/transit_fetch.c)
-    target_include_directories(transit_fetch_${variant} PRIVATE ${FW_INCLUDES})
-    target_compile_options(transit_fetch_${variant} PRIVATE ${FW_OPTS})
-    target_compile_definitions(transit_fetch_${variant} PRIVATE ${FW_DEFS} ${PARSE_RENAMES}
-        "transit_start=transit_start_${variant}"
-        "transit_snapshot=transit_snapshot_${variant}")
-endforeach()
-target_compile_definitions(transit_fetch_mock PRIVATE CONFIG_TRANSIT_MOCK_DISRUPTIONS=1)
+# transit_fetch.c with CONFIG_TRANSIT_MOCK_DISRUPTIONS: each mock is switched at run time
+# through TRANSIT_MOCK_ENABLED() (sim_compat.h; all off unless --mock or the control window).
+# The parser calls go through shim/transit_sim.c, which can shift the times of fixture
+# responses to "now".
+set_source_files_properties(${FW}/components/transit/src/transit_fetch.c PROPERTIES COMPILE_DEFINITIONS
+    "CONFIG_TRANSIT_MOCK_DISRUPTIONS=1;wl_parse_monitor=sim_wl_parse_monitor;wl_parse_efa_dm=sim_wl_parse_efa_dm;oebb_parse_stboard=sim_oebb_parse_stboard;oebb_parse_mgate=sim_oebb_parse_mgate")
 
 add_executable(esp_intercom_sim
     ${SIM}/sim_main.c
@@ -158,9 +147,9 @@ add_executable(esp_intercom_sim
     ${SIM}/shim/http_shim.c
     ${SIM}/shim/board_shim.c
     ${SIM}/shim/transit_sim.c
+    ${SIM}/sim_controls.c
     ${CMAKE_CURRENT_BINARY_DIR}/fonts.S
-    $<TARGET_OBJECTS:transit_fetch_real>
-    $<TARGET_OBJECTS:transit_fetch_mock>
+    ${FW}/components/transit/src/transit_fetch.c
     ${FW}/components/ui/ui.c
     ${FW}/components/ui/ui_settings.c
     ${FW}/components/ui/mdi_icons.c

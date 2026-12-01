@@ -1,11 +1,13 @@
 // esp-intercom PC simulator: the firmware's UI and departure logic in an SDL2 window.
 // The mouse is the touchscreen (click = tap, hold the button = long press).
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
 #include <SDL2/SDL.h>
 #include "lvgl.h"
+#include "src/drivers/sdl/lv_sdl_private.h"  // lv_sdl_window_t (zoom)
 #include "bsp/display.h"
 #include "esp_log.h"
 #include "ha_mqtt.h"
@@ -20,7 +22,7 @@
 #define DISP_W 720
 #define DISP_H 1280
 
-sim_options_t g_sim = { .wifi = NET_STATE_CONNECTED, .lux = 150.0f };
+sim_options_t g_sim = { .wifi = NET_STATE_CONNECTED, .ha_connected = true, .lux = 150.0f };
 
 static const char *TAG = "sim";
 static lv_display_t *s_disp;
@@ -30,14 +32,16 @@ static void usage(void)
     printf("esp-intercom simulator\n\n"
            "  --fixtures [DIR]   recorded responses instead of live data (default: firmware/test/fixtures),\n"
            "                     shifted so they start now\n"
-           "  --mock             mock disruptions (CONFIG_TRANSIT_MOCK_DISRUPTIONS)\n"
+           "  --mock             start with all mock data on (CONFIG_TRANSIT_MOCK_DISRUPTIONS);\n"
+           "                     each one can be switched in the control window\n"
+           "  --no-controls      no control window (F2 in the simulator window toggles it)\n"
            "  --wifi STATE       connected (default) | connecting | off\n"
            "  --lux N            simulated ambient light in lux (default 150)\n"
            "  --no-light-sensor  board without the light sensor\n"
            "  --zoom F           window scale (default: fit the screen height, at most 1)\n"
            "  --nvs FILE         settings store (default: sim_nvs.txt next to the .exe)\n"
            "  --script \"CMDS\"    scripted input, ';'-separated, coordinates in display pixels (720x1280):\n"
-           "                     wait MS | tap X Y | hold X Y MS | shot FILE.bmp | quit\n"
+           "                     wait MS | tap X Y | hold X Y MS | resize W H | shot FILE.bmp | quit\n"
            "  --verbose          log every HTTP request\n");
 }
 
@@ -57,10 +61,10 @@ static void script_read(lv_indev_t *indev, lv_indev_data_t *data)
 }
 
 // RGB565 framebuffer -> 24-bit BMP.
-static void screenshot(const char *path)
+static void screenshot(lv_display_t *disp, const char *path)
 {
-    lv_refr_now(s_disp);
-    lv_draw_buf_t *buf = lv_display_get_buf_active(s_disp);
+    lv_refr_now(disp);
+    lv_draw_buf_t *buf = disp ? lv_display_get_buf_active(disp) : NULL;
     if (buf == NULL) {
         ESP_LOGE(TAG, "no framebuffer");
         return;
@@ -142,8 +146,17 @@ static void script_timer(lv_timer_t *t)
             ESP_LOGI(TAG, "script: hold %d,%d for %d ms", x, y, ms);
             return;
         }
-        if (sscanf(cmd, "shot %259s", arg) == 1) {
-            screenshot(arg);
+        if (sscanf(cmd, "resize %d %d", &x, &y) == 2) {  // like dragging the window edge
+            SDL_SetWindowSize(lv_sdl_window_get_window(s_disp), x, y);
+            s_step_until = now + 300;
+            return;
+        }
+        if (strncmp(cmd, "shot ", 5) == 0 && sscanf(cmd + 5, "%259s", arg) == 1) {
+            screenshot(s_disp, arg);
+            continue;
+        }
+        if (sscanf(cmd, "shotc %259s", arg) == 1) {  // the control window
+            screenshot(sim_controls_display(), arg);
             continue;
         }
         if (strncmp(cmd, "quit", 4) == 0) {
@@ -155,6 +168,139 @@ static void script_timer(lv_timer_t *t)
         }
     }
     lv_timer_delete(t);
+}
+
+// ---------------------------------------------------------------------------
+// Window: the UI always stays 720x1280; the window shows it scaled (LVGL's zoom). Resizing
+// the window changes the scale and snaps the window back to the 9:16 ratio. LVGL's own
+// handling of a resize would change the display resolution instead, so the event is taken
+// out of the queue before LVGL sees it.
+// ---------------------------------------------------------------------------
+
+#define MIN_ZOOM 0.25f
+
+static SDL_Window *s_win;
+static int s_border_top = 32, s_border_bottom = 8;  // title bar etc., refined once known
+static volatile int s_resize_w, s_resize_h;         // pending resize (0 = none)
+static int s_win_w, s_win_h;                        // window size as last set here
+
+static SDL_Rect usable_bounds(void)
+{
+    SDL_Rect r = { 0, 0, DISP_W, DISP_H + 80 };
+    const int idx = SDL_GetWindowDisplayIndex(s_win);
+    if (idx < 0 || SDL_GetDisplayUsableBounds(idx, &r) != 0) {
+        ESP_LOGW(TAG, "screen size unknown: %s", SDL_GetError());
+    }
+    int top, left, bottom, right;
+    if (SDL_GetWindowBordersSize(s_win, &top, &left, &bottom, &right) == 0 && top > 0) {
+        s_border_top = top;
+        s_border_bottom = bottom;
+    }
+    return r;
+}
+
+static float max_zoom(const SDL_Rect *screen)
+{
+    const float z = (float)(screen->h - s_border_top - s_border_bottom) / DISP_H;
+    return z < MIN_ZOOM ? MIN_ZOOM : z;
+}
+
+// New scale, same 720x1280 display. Not lv_sdl_window_set_zoom(): that sends
+// LV_EVENT_RESOLUTION_CHANGED, whose handler reallocates the framebuffer while the SDL backend
+// keeps drawing from the old one (LVGL 9.5, use-after-free). The texture is stretched over the
+// window anyway, so only the zoom (also used for the mouse coordinates) and the size change.
+static void set_zoom(float zoom)
+{
+    ((lv_sdl_window_t *)lv_display_get_driver_data(s_disp))->zoom = zoom;
+    SDL_SetWindowSize(s_win, (int)(DISP_W * zoom), (int)(DISP_H * zoom));
+}
+
+static volatile bool s_toggle_controls;
+
+static int SDLCALL resize_filter(void *user, SDL_Event *e)
+{
+    // Closing the simulator window ends the program; closing the control window only hides
+    // it (LVGL would delete its display), F2 brings it back.
+    if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_CLOSE) {
+        if (e->window.windowID == SDL_GetWindowID(s_win)) {
+            exit(0);
+        }
+        if (sim_controls_is_window(e->window.windowID)) {
+            s_toggle_controls = true;
+            return 0;
+        }
+    }
+    if (e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_F2 && !e->key.repeat) {
+        s_toggle_controls = true;
+        return 0;
+    }
+    // RESIZED comes from dragging the edge, SIZE_CHANGED also from SDL_SetWindowSize (--script).
+    if (e->type == SDL_WINDOWEVENT &&
+        (e->window.event == SDL_WINDOWEVENT_RESIZED || e->window.event == SDL_WINDOWEVENT_SIZE_CHANGED) &&
+        e->window.windowID == SDL_GetWindowID(s_win)) {
+        s_resize_w = e->window.data1;
+        s_resize_h = e->window.data2;
+        return 0;  // handled in window_apply_resize(), never by LVGL
+    }
+    return 1;
+}
+
+static void window_setup(float zoom)
+{
+    s_win = lv_sdl_window_get_window(s_disp);
+    const SDL_Rect r = usable_bounds();
+    if (zoom <= 0) {
+        zoom = max_zoom(&r) < 1.0f ? max_zoom(&r) : 1.0f;  // as large as fits, at most 1:1
+    }
+    const int w = (int)(DISP_W * zoom), h = (int)(DISP_H * zoom);
+    s_win_w = w;
+    s_win_h = h;
+    set_zoom(zoom);
+    const int avail_h = r.h - s_border_top - s_border_bottom;
+    SDL_SetWindowPosition(s_win, r.x + (r.w - w) / 2, r.y + s_border_top + (avail_h > h ? (avail_h - h) / 2 : 0));
+    SDL_SetWindowResizable(s_win, SDL_TRUE);
+    SDL_SetWindowMinimumSize(s_win, (int)(DISP_W * MIN_ZOOM), (int)(DISP_H * MIN_ZOOM));
+    SDL_SetEventFilter(resize_filter, NULL);
+    ESP_LOGI(TAG, "screen %dx%d usable, window %dx%d (zoom %.2f, resizable): click = tap, hold = long press", r.w,
+             r.h, w, h, zoom);
+}
+
+// After a resize: the new scale follows the edge that moved the most; the window then gets
+// exactly the 9:16 size for it and stays on the screen.
+static void window_apply_resize(void)
+{
+    const int nw = s_resize_w, nh = s_resize_h;
+    if (nw == 0) {
+        return;
+    }
+    s_resize_w = s_resize_h = 0;
+    if (nw == s_win_w && nh == s_win_h) {
+        return;  // the size set below coming back as an event
+    }
+    // The edge that was dragged; both (corner): the larger relative change.
+    const float zw = (float)nw / DISP_W, zh = (float)nh / DISP_H;
+    float zoom;
+    if (nh == s_win_h) {
+        zoom = zw;
+    } else if (nw == s_win_w) {
+        zoom = zh;
+    } else {
+        zoom = fabsf((float)nw / s_win_w - 1) >= fabsf((float)nh / s_win_h - 1) ? zw : zh;
+    }
+    const SDL_Rect r = usable_bounds();
+    const float zmax = max_zoom(&r);
+    zoom = zoom < MIN_ZOOM ? MIN_ZOOM : zoom > zmax ? zmax : zoom;
+    const int w = (int)(DISP_W * zoom), h = (int)(DISP_H * zoom);
+    s_win_w = w;
+    s_win_h = h;
+    set_zoom(zoom);
+    int x, y;
+    SDL_GetWindowPosition(s_win, &x, &y);
+    const int min_y = r.y + s_border_top, max_y = r.y + r.h - s_border_bottom - h;
+    y = y > max_y ? max_y : y;
+    y = y < min_y ? min_y : y;
+    SDL_SetWindowPosition(s_win, x, y);
+    ESP_LOGI(TAG, "window %dx%d (zoom %.2f)", w, h, zoom);
 }
 
 // ---------------------------------------------------------------------------
@@ -180,6 +326,7 @@ static void default_nvs_path(char *out, size_t size)
 int main(int argc, char **argv)
 {
     float zoom = 0;
+    bool controls = true;
     char nvs_path[MAX_PATH];
     default_nvs_path(nvs_path, sizeof(nvs_path));
 
@@ -189,7 +336,11 @@ int main(int argc, char **argv)
         if (strcmp(a, "--fixtures") == 0) {
             g_sim.fixtures = has_val && strncmp(argv[i + 1], "--", 2) != 0 ? argv[++i] : SIM_DEFAULT_FIXTURES;
         } else if (strcmp(a, "--mock") == 0) {
-            g_sim.mock = true;
+            for (int m = 0; m < SIM_MOCK_COUNT; m++) {
+                g_sim.mock[m] = true;
+            }
+        } else if (strcmp(a, "--no-controls") == 0) {
+            controls = false;
         } else if (strcmp(a, "--wifi") == 0 && has_val) {
             const char *v = argv[++i];
             g_sim.wifi = strcmp(v, "off") == 0          ? NET_STATE_UNCONFIGURED
@@ -216,28 +367,20 @@ int main(int argc, char **argv)
     SetConsoleOutputCP(CP_UTF8);  // umlauts in the log
     timeBeginPeriod(1);
     ESP_LOGI(TAG, "%s, data: %s%s", ota_running_version(), g_sim.fixtures ? g_sim.fixtures : "live",
-             g_sim.mock ? ", mock disruptions" : "");
+             g_sim.mock[0] ? ", all mock data on" : "");
 
     sim_nvs_init(nvs_path);
 
     SDL_SetMainReady();
     lv_init();
     lv_tick_set_cb(tick_ms);
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");  // smooth text when scaled down
     s_disp = lv_sdl_window_create(DISP_W, DISP_H);
     if (s_disp == NULL) {
         fprintf(stderr, "could not open the SDL window\n");
         return 1;
     }
-    if (zoom <= 0) {
-        SDL_Rect r;
-        zoom = 1.0f;
-        if (SDL_GetDisplayUsableBounds(0, &r) == 0 && r.h - 40 < DISP_H) {
-            zoom = (float)(r.h - 40) / DISP_H;
-        }
-    }
-    lv_sdl_window_set_zoom(s_disp, zoom);
-    ESP_LOGI(TAG, "window %dx%d (zoom %.2f): click = tap, hold the mouse button = long press",
-             (int)(DISP_W * zoom), (int)(DISP_H * zoom), zoom);
+    window_setup(zoom);
     lv_sdl_window_set_title(s_disp, "esp-intercom simulator");
     lv_sdl_mouse_create();
     if (s_script) {
@@ -254,9 +397,21 @@ int main(int argc, char **argv)
     ha_mqtt_start(ui_ha_callbacks(), ambient_present());
     ota_start();
 
+    int x, y;
+    SDL_GetWindowPosition(s_win, &x, &y);
+    sim_controls_create(x, y, s_win_w, s_win_h);
+    if (!controls) {
+        sim_controls_toggle();  // hidden
+    }
+
     for (;;) {
         bsp_display_lock(0);
         uint32_t ms = lv_timer_handler();
+        window_apply_resize();
+        if (s_toggle_controls) {
+            s_toggle_controls = false;
+            sim_controls_toggle();
+        }
         bsp_display_unlock();
         Sleep(ms == LV_NO_TIMER_READY || ms > 10 ? 10 : (ms ? ms : 1));
     }

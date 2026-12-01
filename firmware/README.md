@@ -102,6 +102,14 @@ C:\cygwin64\bin\sh.exe -lc "cd /cygdrive/d/GIT/esp-intercom/firmware && sh test/
 - Door opener, doorbell, Home Assistant and brightness only print to the console.
 - Settings are saved to `build-sim\sim_nvs.txt`.
 
+The window starts as large as fits the screen. It can be resized: the UI stays 720×1280 and is scaled, and the window snaps back to the 9:16 ratio.
+
+A second window, **controls**, opens next to it. Closing it only hides it; F2 in the simulator window brings it back. It has switches for:
+
+- **Mock data:** each mock of `CONFIG_TRANSIT_MOCK_DISRUPTIONS` on its own: the U2 disruption, the single O departure towards Bruno-Marek-Allee, the cancelled 2nd S-Bahn train and the 3rd train 4 minutes late. A switch takes effect with the next update (Wiener Linien every 15 s, ÖBB every 40 s). In `transit_fetch.c` each mock asks `TRANSIT_MOCK_ENABLED(...)`, which is always 1 on the board. The "MOCK" note in the log appears on every ÖBB update, whatever the switches are set to.
+- **Data sources:** Wiener Linien or ÖBB offline, to see the "Keine aktuellen Daten" status line and the greyed-out rows.
+- **Board:** the Wi-Fi state, the Home Assistant connection and the light sensor's lux.
+
 Build it from `firmware/` (needs CMake, Ninja and a MinGW-w64 gcc, for example from Strawberry Perl `C:\Strawberry\c` or MSYS2; the script finds one):
 
 ```powershell
@@ -122,7 +130,8 @@ Or run it with the recorded responses in `test/fixtures/`. Their times are shift
 
 More options (`--help` lists them all):
 
-- `--mock`: the mock disruptions of `CONFIG_TRANSIT_MOCK_DISRUPTIONS`.
+- `--mock`: start with all mock data switched on.
+- `--no-controls`: start with the control window hidden.
 - `--wifi off` or `--wifi connecting`: the start-up states.
 - `--lux N` or `--no-light-sensor`: the light sensor.
 - `--zoom F`: the window scale. By default the window is scaled to fit the screen height.
