@@ -235,12 +235,15 @@ static int SDLCALL resize_filter(void *user, SDL_Event *e)
         return 0;
     }
     // RESIZED comes from dragging the edge, SIZE_CHANGED also from SDL_SetWindowSize (--script).
-    if (e->type == SDL_WINDOWEVENT &&
-        (e->window.event == SDL_WINDOWEVENT_RESIZED || e->window.event == SDL_WINDOWEVENT_SIZE_CHANGED) &&
-        e->window.windowID == SDL_GetWindowID(s_win)) {
-        s_resize_w = e->window.data1;
-        s_resize_h = e->window.data2;
-        return 0;  // handled in window_apply_resize(), never by LVGL
+    // RESIZED is dropped: LVGL would change the display resolution. SIZE_CHANGED must go on:
+    // SDL's renderer rebuilds its back buffer on it (dropped, the window stays white); LVGL
+    // ignores it.
+    if (e->type == SDL_WINDOWEVENT && e->window.windowID == SDL_GetWindowID(s_win)) {
+        if (e->window.event == SDL_WINDOWEVENT_RESIZED || e->window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
+            s_resize_w = e->window.data1;
+            s_resize_h = e->window.data2;
+            return e->window.event == SDL_WINDOWEVENT_SIZE_CHANGED;
+        }
     }
     return 1;
 }
