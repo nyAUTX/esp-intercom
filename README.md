@@ -12,7 +12,7 @@ Departure monitor (Wiener Linien + ÖBB) and Fermax 4+N intercom replacement, bu
 
 <p align="center">
   <b>Home screen</b> · <b>U2 with a disruption</b> · <b>S-Bahn</b><br>
-  <sub>Screenshots from the PC simulator (<code>firmware/sim</code>), with recorded data and the test disruptions switched on.</sub>
+  <sub>Screenshots from the PC simulator (<code>firmware/sim</code>).</sub>
 </p>
 
 ## What it does
