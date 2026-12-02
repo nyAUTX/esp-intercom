@@ -15,6 +15,7 @@ ESP-IDF v5.5 project for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5. See [../docs/
 | `components/ha_mqtt/` | MQTT client with Home Assistant discovery |
 | `components/ota/` | Self-update from the latest GitHub release, with rollback |
 | `test/` | Host-side parser/model tests with captured API fixtures |
+| `sim/` | PC simulator: the UI and departure logic in an SDL2 window (see "Simulator") |
 
 ## Build and flash (PowerShell)
 
@@ -92,6 +93,51 @@ The parsers and board model are plain C. They run on the PC against real API res
 ```powershell
 C:\cygwin64\bin\sh.exe -lc "cd /cygdrive/d/GIT/esp-intercom/firmware && sh test/run_tests.sh"
 ```
+
+## Simulator (PC)
+
+`sim/` runs the real UI (`components/ui`) and departure logic (`components/transit`, including `transit_fetch.c`) in a 720×1280 window on Windows, without the board. The mouse is the touchscreen: click to tap, hold the button for a long press. The ESP-IDF and board parts are stand-ins in `sim/shim/`:
+
+- Wi-Fi shows as connected, and the clock is the PC clock in Vienna time.
+- Door opener, doorbell, Home Assistant and brightness only print to the console.
+- Settings are saved to `build-sim\sim_nvs.txt`.
+
+The window starts as large as fits the screen. It can be resized: the UI stays 720×1280 and is scaled, and the window snaps back to the 9:16 ratio.
+
+A second window, **controls**, opens next to it. Closing it only hides it; F2 in the simulator window brings it back. It has switches for:
+
+- **Mock data:** each mock of `CONFIG_TRANSIT_MOCK_DISRUPTIONS` on its own: the U2 disruption, the single O departure towards Bruno-Marek-Allee, the cancelled 2nd S-Bahn train and the 3rd train 4 minutes late. A switch takes effect with the next update (Wiener Linien every 15 s, ÖBB every 40 s). In `transit_fetch.c` each mock asks `TRANSIT_MOCK_ENABLED(...)`, which is always 1 on the board. The "MOCK" note in the log appears on every ÖBB update, whatever the switches are set to.
+- **Data sources:** Wiener Linien or ÖBB offline, to see the "Keine aktuellen Daten" status line and the greyed-out rows.
+- **Board:** the Wi-Fi state, the Home Assistant connection and the light sensor's lux.
+
+Build it from `firmware/` (needs CMake, Ninja and a MinGW-w64 gcc, for example from Strawberry Perl `C:\Strawberry\c` or MSYS2; the script finds one):
+
+```powershell
+.\sim\build.ps1
+```
+
+Run it with live data (the same Wiener Linien and ÖBB requests as the board, through WinHTTP):
+
+```powershell
+.\build-sim\esp_intercom_sim.exe
+```
+
+Or run it with the recorded responses in `test/fixtures/`. Their times are shifted so the first departure is about now:
+
+```powershell
+.\build-sim\esp_intercom_sim.exe --fixtures
+```
+
+More options (`--help` lists them all):
+
+- `--mock`: start with all mock data switched on.
+- `--no-controls`: start with the control window hidden.
+- `--wifi off` or `--wifi connecting`: the start-up states.
+- `--lux N` or `--no-light-sensor`: the light sensor.
+- `--zoom F`: the window scale. By default the window is scaled to fit the screen height.
+- `--script "..."`: scripted input with screenshots, for example `--script "wait 3000; hold 360 240 1000; wait 500; shot detail.bmp; quit"`. Coordinates are display pixels.
+
+The first build downloads SDL2 2.32.10 (MinGW development package from the SDL GitHub release, pinned by SHA-256) and links it statically, so the `.exe` runs on its own. LVGL comes from `managed_components/lvgl__lvgl`, the same 9.5.0 the board uses. It is downloaded only if `idf.py` hasn't fetched it yet. cJSON comes from ESP-IDF. `sim/lv_conf.h` mirrors the firmware's LVGL settings (RGB565, fonts, TinyTTF). The rendering is single-threaded, so the simulator says nothing about the board's frame rate.
 
 ## Departure board
 
