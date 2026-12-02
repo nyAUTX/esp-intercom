@@ -211,7 +211,9 @@ esp_err_t ha_mqtt_configure(const char *uri, const char *user, const char *passw
     return ESP_OK;
 }
 
-void ha_mqtt_report_bell(bool on) { ESP_LOGI("ha", "report: doorbell %s", on ? "on" : "off"); }
+void ha_mqtt_report_bell(bool on) { ESP_LOGI("ha", "report: bell button %s", on ? "on" : "off"); }
+void ha_mqtt_report_buzzer(bool on) { ESP_LOGI("ha", "report: buzzer %s", on ? "on" : "off"); }
+void ha_mqtt_report_doorbell(bool on) { ESP_LOGI("ha", "report: Zigbee doorbell %s", on ? "on" : "off"); }
 void ha_mqtt_report_brightness(int pct) { ESP_LOGI("ha", "report: brightness %d %%", pct); }
 void ha_mqtt_report_auto_brightness(bool on) { ESP_LOGI("ha", "report: automatic brightness %s", on ? "on" : "off"); }
 void ha_mqtt_report_label(int i, const char *text) { ESP_LOGI("ha", "report: button %d label \"%s\"", i + 1, text); }
@@ -234,8 +236,6 @@ esp_err_t fermax_io_door_pulse(uint32_t ms)
 }
 
 void fermax_io_set_buzzer_mute(bool mute) { ESP_LOGI("fermax", "buzzer %s", mute ? "muted" : "on"); }
-void fermax_io_set_hook(bool off_hook) { ESP_LOGI("fermax", "hook %s", off_hook ? "off" : "on"); }
-bool fermax_io_call_signal_raw(void) { return false; }
 
 // ---------------------------------------------------------------------------
 // Light sensor (brightness curve itself: the real ambient_calc.c)

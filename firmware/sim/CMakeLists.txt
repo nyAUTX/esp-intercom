@@ -170,6 +170,7 @@ add_executable(esp_intercom_sim
     ${FW}/components/transit/src/transit_parse.c
     ${FW}/components/transit/src/vienna_time.c
     ${FW}/components/ambient/src/ambient_calc.c
+    ${FW}/components/ambient/src/ambient_adapt.c
     ${CJSON_DIR}/cJSON.c)
 target_include_directories(esp_intercom_sim PRIVATE ${FW_INCLUDES})
 target_compile_definitions(esp_intercom_sim PRIVATE ${FW_DEFS}
