@@ -1056,7 +1056,7 @@ static void refresh_cb(lv_timer_t *t)
 // --------------------------------------------------------------------------
 
 // --------------------------------------------------------------------------
-// Intercom controls: door opener (hold 1 s) and doorbell on/off
+// Intercom controls: door opener and bell button (Fermax buzzer + Zigbee doorbell)
 // --------------------------------------------------------------------------
 
 extern const lv_image_dsc_t img_door_64;      // generated from assets/door_open.svg
@@ -1064,9 +1064,23 @@ extern const lv_image_dsc_t img_door_64;      // generated from assets/door_open
 static lv_obj_t *s_door_btn;
 static int64_t s_door_open_until;  // ms; button stays green while the opener pulse runs
 static lv_obj_t *s_bell_btn;
-static lv_obj_t *s_bell_icon;           // Material Design Icons glyph label
-static char s_glyph_bell[5], s_glyph_bell_off[5];  // UTF-8 of mdi:bell / mdi:bell-off
-static bool s_bell_on = true;
+static lv_obj_t *s_buzzer_icon, *s_doorbell_icon;  // Material Design Icons glyph labels on the button
+// UTF-8 of mdi:alarm-bell (buzzer in the intercom; MDI has no "-off" variant, the slash is drawn by
+// icon_strike_cb) and mdi:bell / mdi:bell-off (doorbell)
+static char s_glyph_buzzer[5], s_glyph_bell[5], s_glyph_bell_off[5];
+static bool s_buzzer_on = true;    // Fermax buzzer rings (OC2 not energised)
+static bool s_doorbell_on = true;  // Zigbee doorbell: only a state, Home Assistant switches the device
+static lv_obj_t *s_bell_popup;     // long press: one icon button each
+static lv_obj_t *s_pop_buzzer_btn, *s_pop_doorbell_btn;
+static lv_obj_t *s_pop_buzzer_icon, *s_pop_doorbell_icon;
+static const lv_font_t *s_mdi_bell;
+
+static lv_obj_t *control_button(lv_obj_t *parent, uint32_t bg, lv_event_cb_t cb);
+
+#define BELL_ICON_PX  72   // bell button: two icons, about as big as the 64 px door image (MDI glyphs have padding)
+// Centre of the 24-unit icon grid relative to the label's centre, in 1/1000 of the font size.
+#define STRIKE_DX (-14)
+#define STRIKE_DY 0
 
 static int64_t now_ms(void)
 {
@@ -1087,27 +1101,200 @@ static void on_door_clicked(lv_event_t *e)
     door_open();
 }
 
-static void bell_set(bool on, bool save)
+static void save_u8(const char *key, bool on)
 {
-    s_bell_on = on;
-    fermax_io_set_buzzer_mute(!on);  // OC2 is normally-closed: muting energises it
-    lv_label_set_text(s_bell_icon, on ? s_glyph_bell : s_glyph_bell_off);
-    // Blue like the door button when the bell is on, red while it is muted.
-    lv_obj_set_style_bg_color(s_bell_btn, lv_color_hex(on ? COLOR_ACCENT : COLOR_ERROR), 0);
-    ha_mqtt_report_bell(on);
-    if (save) {
-        nvs_handle_t h;
-        if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
-            nvs_set_u8(h, "bell", on ? 1 : 0);
-            nvs_commit(h);
-            nvs_close(h);
-        }
+    nvs_handle_t h;
+    if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, key, on ? 1 : 0);
+        nvs_commit(h);
+        nvs_close(h);
     }
+}
+
+/**
+ * Slash over an icon that has no "-off" glyph (mdi:alarm-bell), built like MDI's own "-off"
+ * slash (measured on mdi:bell-off, in units of the 24-unit icon grid): from (1.75, 2.36) to
+ * (21.5, 22.1), 1.8 units wide with square ends; on its lower left it touches the glyph, on its
+ * upper right a 1.65-unit gap in the background colour. Active while LV_OBJ_FLAG_USER_1 is set.
+ */
+static void icon_strike_cb(lv_event_t *e)
+{
+    lv_obj_t *icon = lv_event_get_target(e);
+    if (!lv_obj_has_flag(icon, LV_OBJ_FLAG_USER_1)) {
+        return;
+    }
+    lv_area_t a;
+    lv_obj_get_coords(icon, &a);
+    const int32_t px = BELL_ICON_PX;              // icon grid: 24 units = font size
+    const int32_t cx = (a.x1 + a.x2 + 1) / 2 + px * STRIKE_DX / 1000;
+    const int32_t cy = (a.y1 + a.y2 + 1) / 2 + px * STRIKE_DY / 1000;
+    const int32_t half = px * 100 / 240;          // 10 units each way along x and y
+    // Background band from the slash's centre line to the far edge of the gap (0.9 + 1.65
+    // units wide), its centre 1.275 units up-right of the slash: per axis 1.275 / sqrt(2).
+    const int32_t off = (px * 37566 + 500000) / 1000000;
+    // Raw lv_draw_line() skips the recolor LVGL gives everything inside a pressed button (the
+    // theme darkens it with "recolor"): apply it here, so slash and gap match glyph and button.
+    const lv_color32_t rc = lv_obj_get_style_recolor_recursive(icon, LV_PART_MAIN);
+    const lv_color_t rcol = lv_color_make(rc.red, rc.green, rc.blue);
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    // The gap: background colour from the slash's centre line outwards (the slash covers the rest).
+    d.p1.x = cx - half + off;
+    d.p1.y = cy - half - off;
+    d.p2.x = cx + half + off;
+    d.p2.y = cy + half - off;
+    d.width = (px * 255 + 1200) / 2400;           // 0.9 + 1.65 units
+    d.color = lv_color_mix(rcol, lv_obj_get_style_bg_color(lv_obj_get_parent(icon), 0), rc.alpha);
+    lv_draw_line(lv_event_get_layer(e), &d);
+    d.p1.x = cx - half;
+    d.p1.y = cy - half;
+    d.p2.x = cx + half;
+    d.p2.y = cy + half;
+    d.width = (px * 18 + 120) / 240;              // 1.8 units
+    d.color = lv_color_mix(rcol, lv_obj_get_style_text_color(icon, 0), rc.alpha);
+    lv_draw_line(lv_event_get_layer(e), &d);
+}
+
+static lv_obj_t *bell_icon(lv_obj_t *parent, const char *glyph)
+{
+    lv_obj_t *icon = text_label(parent, s_mdi_bell, COLOR_TEXT, glyph);
+    lv_obj_add_event_cb(icon, icon_strike_cb, LV_EVENT_DRAW_POST, NULL);
+    return icon;
+}
+
+/** Muted icons are dimmed with a solid mixed colour, not with opacity: the drawn slash has to
+ *  cover the glyph under it (a see-through slash would show the glyph twice). */
+static void icon_dim(lv_obj_t *icon, bool on)
+{
+    const lv_color_t text = lv_color_hex(COLOR_TEXT);
+    const lv_color_t bg = lv_obj_get_style_bg_color(lv_obj_get_parent(icon), 0);
+    lv_obj_set_style_text_color(icon, on ? text : lv_color_mix(text, bg, LV_OPA_60), 0);
+}
+
+static void buzzer_icon_show(lv_obj_t *icon, bool on)
+{
+    if (icon == NULL) {
+        return;
+    }
+    lv_obj_set_flag(icon, LV_OBJ_FLAG_USER_1, !on);
+    icon_dim(icon, on);
+    lv_obj_invalidate(icon);
+}
+
+static void doorbell_icon_show(lv_obj_t *icon, bool on)
+{
+    if (icon == NULL) {
+        return;
+    }
+    lv_label_set_text(icon, on ? s_glyph_bell : s_glyph_bell_off);
+    icon_dim(icon, on);
+}
+
+static void button_show(lv_obj_t *btn, bool on)
+{
+    if (btn) {
+        lv_obj_set_style_bg_color(btn, lv_color_hex(on ? COLOR_ACCENT : COLOR_ERROR), 0);
+    }
+}
+
+/** Button and popup after a change: icons (crossed out and dimmed while muted) and colours
+ *  (blue = rings, red = muted; the main button is blue while either one rings). */
+static void bell_refresh(void)
+{
+    const bool any = s_buzzer_on || s_doorbell_on;
+    button_show(s_bell_btn, any);
+    button_show(s_pop_buzzer_btn, s_buzzer_on);
+    button_show(s_pop_doorbell_btn, s_doorbell_on);
+    buzzer_icon_show(s_buzzer_icon, s_buzzer_on);
+    buzzer_icon_show(s_pop_buzzer_icon, s_buzzer_on);
+    doorbell_icon_show(s_doorbell_icon, s_doorbell_on);
+    doorbell_icon_show(s_pop_doorbell_icon, s_doorbell_on);
+    ha_mqtt_report_bell(any);
+}
+
+static void buzzer_set(bool on, bool save)
+{
+    s_buzzer_on = on;
+    fermax_io_set_buzzer_mute(!on);  // OC2 is normally-closed: muting energises it
+    ha_mqtt_report_buzzer(on);
+    if (save) {
+        save_u8("bell", on);  // key from when there was only the buzzer
+    }
+    bell_refresh();
+}
+
+static void doorbell_set(bool on, bool save)
+{
+    s_doorbell_on = on;
+    ha_mqtt_report_doorbell(on);
+    if (save) {
+        save_u8("doorbell", on);
+    }
+    bell_refresh();
+}
+
+/** The bell button and the "Klingel" switch in Home Assistant: both at once. */
+static void bell_set_all(bool on)
+{
+    buzzer_set(on, true);
+    doorbell_set(on, true);
 }
 
 static void on_bell_clicked(lv_event_t *e)
 {
-    bell_set(!s_bell_on, true);
+    bell_set_all(!(s_buzzer_on || s_doorbell_on));  // anything on: mute all, else all on
+}
+
+static void bell_popup_close(void)
+{
+    if (s_bell_popup) {
+        lv_obj_delete(s_bell_popup);
+        s_bell_popup = NULL;
+        s_pop_buzzer_btn = s_pop_doorbell_btn = s_pop_buzzer_icon = s_pop_doorbell_icon = NULL;
+    }
+}
+
+static void on_bell_popup_close(lv_event_t *e)
+{
+    bell_popup_close();
+}
+
+static void on_pop_buzzer(lv_event_t *e)
+{
+    buzzer_set(!s_buzzer_on, true);
+}
+
+static void on_pop_doorbell(lv_event_t *e)
+{
+    doorbell_set(!s_doorbell_on, true);
+}
+
+static void on_bell_long_pressed(lv_event_t *e)
+{
+    bell_popup_close();
+    s_bell_popup = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_bell_popup, lv_pct(100), lv_pct(100));
+    lv_obj_remove_flag(s_bell_popup, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(s_bell_popup, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(s_bell_popup, LV_OPA_70, 0);
+    lv_obj_set_style_border_width(s_bell_popup, 0, 0);
+    lv_obj_set_style_radius(s_bell_popup, 0, 0);
+    lv_obj_set_style_pad_all(s_bell_popup, 0, 0);
+    lv_obj_add_event_cb(s_bell_popup, on_bell_popup_close, LV_EVENT_CLICKED, NULL);  // tap outside: close
+
+    // Same size and place as the door + bell row, just above it: buzzer left, doorbell right.
+    lv_obj_t *row = plain_container(s_bell_popup);
+    lv_obj_set_size(row, 720 - 2 * 16, 140);
+    lv_obj_align(row, LV_ALIGN_BOTTOM_MID, 0, -76 - 140 - 14);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(row, 14, 0);
+    s_pop_buzzer_btn = control_button(row, COLOR_ACCENT, on_pop_buzzer);
+    s_pop_buzzer_icon = bell_icon(s_pop_buzzer_btn, s_glyph_buzzer);
+    lv_obj_center(s_pop_buzzer_icon);
+    s_pop_doorbell_btn = control_button(row, COLOR_ACCENT, on_pop_doorbell);
+    s_pop_doorbell_icon = bell_icon(s_pop_doorbell_btn, s_glyph_bell);
+    lv_obj_center(s_pop_doorbell_icon);
+    bell_refresh();
 }
 
 static lv_obj_t *control_button(lv_obj_t *parent, uint32_t bg, lv_event_cb_t cb)
@@ -1118,7 +1305,9 @@ static lv_obj_t *control_button(lv_obj_t *parent, uint32_t bg, lv_event_cb_t cb)
     lv_obj_set_style_radius(b, 18, 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    if (cb) {
+        lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    }
     return b;
 }
 
@@ -1140,7 +1329,6 @@ static lv_obj_t *icon_button(lv_obj_t *parent, uint32_t bg, const lv_image_dsc_t
 #define HA_TILE       220  // square tiles: 3 x 220 + 2 x 14 = 688 px (screen width minus margins)
 #define HA_ICON_SMALL 96   // icon above a label
 #define HA_ICON_BIG   150  // icon without label
-#define BELL_ICON_PX  80   // doorbell button: about as big as the 64 px door image (MDI glyphs have padding)
 
 static lv_obj_t *s_ha_btn[HA_BUTTON_COUNT];
 static lv_obj_t *s_ha_icon[HA_BUTTON_COUNT];
@@ -1321,7 +1509,7 @@ static void build_ha_buttons(lv_obj_t *scr)
 // Commands from Home Assistant arrive on the MQTT task. They are queued and applied here in
 // the LVGL task: taking the display lock from the MQTT task could deadlock against the LVGL
 // task publishing a state report through the MQTT client.
-typedef enum { HA_CMD_DOOR, HA_CMD_BELL, HA_CMD_BRIGHTNESS, HA_CMD_AUTO, HA_CMD_LABEL, HA_CMD_ICON } ha_cmd_type_t;
+typedef enum { HA_CMD_DOOR, HA_CMD_BELL, HA_CMD_BUZZER, HA_CMD_DOORBELL, HA_CMD_BRIGHTNESS, HA_CMD_AUTO, HA_CMD_LABEL, HA_CMD_ICON } ha_cmd_type_t;
 typedef struct {
     ha_cmd_type_t type;
     int value;
@@ -1343,6 +1531,8 @@ static void ha_queue(ha_cmd_type_t type, int value, const char *text)
 
 static void cb_door(void) { ha_queue(HA_CMD_DOOR, 0, NULL); }
 static void cb_bell(bool on) { ha_queue(HA_CMD_BELL, on, NULL); }
+static void cb_buzzer(bool on) { ha_queue(HA_CMD_BUZZER, on, NULL); }
+static void cb_doorbell(bool on) { ha_queue(HA_CMD_DOORBELL, on, NULL); }
 static void cb_brightness(int pct) { ha_queue(HA_CMD_BRIGHTNESS, pct, NULL); }
 static void cb_auto(bool on) { ha_queue(HA_CMD_AUTO, on, NULL); }
 static void cb_label(int i, const char *text) { ha_queue(HA_CMD_LABEL, i, text); }
@@ -1351,6 +1541,8 @@ static void cb_icon(int i, const char *icon) { ha_queue(HA_CMD_ICON, i, icon); }
 static const ha_callbacks_t s_ha_callbacks = {
     .door_open = cb_door,
     .bell_set = cb_bell,
+    .buzzer_set = cb_buzzer,
+    .doorbell_set = cb_doorbell,
     .brightness_set = cb_brightness,
     .auto_brightness_set = cb_auto,
     .label_set = cb_label,
@@ -1371,7 +1563,13 @@ static void ha_cmd_timer_cb(lv_timer_t *t)
             door_open();
             break;
         case HA_CMD_BELL:
-            bell_set(c.value != 0, true);
+            bell_set_all(c.value != 0);
+            break;
+        case HA_CMD_BUZZER:
+            buzzer_set(c.value != 0, true);
+            break;
+        case HA_CMD_DOORBELL:
+            doorbell_set(c.value != 0, true);
             break;
         case HA_CMD_BRIGHTNESS:
             ui_brightness_set_manual(c.value);
@@ -1410,21 +1608,32 @@ static void build_controls(lv_obj_t *scr)
 
     // Door opener: a single tap sends one opener pulse (length and hard cap in fermax_io).
     s_door_btn = icon_button(bar, COLOR_ACCENT, &img_door_64, on_door_clicked);
-    // Doorbell: tap toggles on (mdi:bell, blue) / off (mdi:bell-off, red).
+    // Bell button: buzzer icon + bell icon. Tap: mute both / both on; hold: one button each.
+    utf8_encode(mdi_codepoint("mdi:alarm-bell"), s_glyph_buzzer);
     utf8_encode(mdi_codepoint("mdi:bell"), s_glyph_bell);
     utf8_encode(mdi_codepoint("mdi:bell-off"), s_glyph_bell_off);
-    s_bell_btn = control_button(bar, COLOR_ACCENT, on_bell_clicked);
-    s_bell_icon = text_label(s_bell_btn, mdi_font(BELL_ICON_PX), COLOR_TEXT, s_glyph_bell);
-    lv_obj_center(s_bell_icon);
+    s_mdi_bell = mdi_font(BELL_ICON_PX);
+    s_bell_btn = control_button(bar, COLOR_ACCENT, NULL);
+    // SHORT_CLICKED, not CLICKED: CLICKED also follows a long press.
+    lv_obj_add_event_cb(s_bell_btn, on_bell_clicked, LV_EVENT_SHORT_CLICKED, NULL);
+    lv_obj_add_event_cb(s_bell_btn, on_bell_long_pressed, LV_EVENT_LONG_PRESSED, NULL);
+    lv_obj_set_flex_flow(s_bell_btn, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_bell_btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(s_bell_btn, 24, 0);
+    s_buzzer_icon = bell_icon(s_bell_btn, s_glyph_buzzer);
+    s_doorbell_icon = bell_icon(s_bell_btn, s_glyph_bell);
 
-    // Restore the last setting (default: bell on).
-    uint8_t on = 1;
+    // Restore the last settings (default: both on).
+    uint8_t buzzer = 1, doorbell = 1;
     nvs_handle_t h;
     if (nvs_open("ui", NVS_READONLY, &h) == ESP_OK) {
-        nvs_get_u8(h, "bell", &on);
+        nvs_get_u8(h, "bell", &buzzer);
+        nvs_get_u8(h, "doorbell", &doorbell);
         nvs_close(h);
     }
-    bell_set(on, false);
+    s_doorbell_on = doorbell != 0;
+    ha_mqtt_report_doorbell(s_doorbell_on);
+    buzzer_set(buzzer != 0, false);
 }
 
 static void controls_update(void)

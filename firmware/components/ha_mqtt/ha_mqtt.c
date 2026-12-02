@@ -50,6 +50,8 @@ static QueueHandle_t s_pub_q;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static struct {
     bool bell_known, bell;
+    bool buzzer_known, buzzer;
+    bool doorbell_known, doorbell;
     bool brightness_known;
     int brightness;
     bool auto_known, auto_on;
@@ -158,9 +160,22 @@ static void announce_all(void)
     unannounce("button", "door");
 #endif
 
+    // Klingel = the bell button on the screen: on while the buzzer or the doorbell is on,
+    // switching it sets both. The other two switch them one at a time.
     snprintf(f, sizeof(f), "\"name\":\"Klingel\",\"stat_t\":\"%s/bell\",\"cmd_t\":\"%s/bell/set\",\"icon\":\"mdi:bell\"",
              s_base, s_base);
     announce("switch", "bell", f);
+    snprintf(f, sizeof(f),
+             "\"name\":\"Summer Gegensprechanlage\",\"stat_t\":\"%s/buzzer\",\"cmd_t\":\"%s/buzzer/set\","
+             "\"icon\":\"mdi:alarm-bell\"",
+             s_base, s_base);
+    announce("switch", "buzzer", f);
+    // Only a state here: a Home Assistant automation mirrors it to the Zigbee doorbell.
+    snprintf(f, sizeof(f),
+             "\"name\":\"Türklingel\",\"stat_t\":\"%s/doorbell\",\"cmd_t\":\"%s/doorbell/set\","
+             "\"icon\":\"mdi:doorbell\"",
+             s_base, s_base);
+    announce("switch", "doorbell", f);
 
     snprintf(f, sizeof(f),
              "\"name\":\"Helligkeit\",\"stat_t\":\"%s/brightness\",\"cmd_t\":\"%s/brightness/set\","
@@ -237,6 +252,12 @@ static void publish_states(void)
     if (c.bell_known) {
         publish_sub_now("bell", c.bell ? "ON" : "OFF", 1, true);
     }
+    if (c.buzzer_known) {
+        publish_sub_now("buzzer", c.buzzer ? "ON" : "OFF", 1, true);
+    }
+    if (c.doorbell_known) {
+        publish_sub_now("doorbell", c.doorbell ? "ON" : "OFF", 1, true);
+    }
     if (c.brightness_known) {
         char v[8];
         snprintf(v, sizeof(v), "%d", c.brightness);
@@ -273,7 +294,7 @@ static void publish_states(void)
 
 static void subscribe_all(void)
 {
-    const char *subs[] = { "door/press", "bell/set", "brightness/set", "auto_brightness/set", "label/+/set",
+    const char *subs[] = { "door/press", "bell/set", "buzzer/set", "doorbell/set", "brightness/set", "auto_brightness/set", "label/+/set",
                            "icon/+/set" };
     for (size_t i = 0; i < sizeof(subs) / sizeof(subs[0]); i++) {
         char topic[TOPIC_MAX];
@@ -327,6 +348,14 @@ static void handle_message(const char *topic, const char *payload)
     } else if (strcmp(sub, "bell/set") == 0) {
         if (s_cb->bell_set) {
             s_cb->bell_set(is_on(payload));
+        }
+    } else if (strcmp(sub, "buzzer/set") == 0) {
+        if (s_cb->buzzer_set) {
+            s_cb->buzzer_set(is_on(payload));
+        }
+    } else if (strcmp(sub, "doorbell/set") == 0) {
+        if (s_cb->doorbell_set) {
+            s_cb->doorbell_set(is_on(payload));
         }
     } else if (strcmp(sub, "brightness/set") == 0) {
         const int pct = (int)lroundf(strtof(payload, NULL));  // HA may send "42" or "42.0"
@@ -561,6 +590,24 @@ void ha_mqtt_report_bell(bool on)
     s_cache.bell = on;
     portEXIT_CRITICAL(&s_lock);
     publish_sub_async("bell", on ? "ON" : "OFF", 1, true);
+}
+
+void ha_mqtt_report_buzzer(bool on)
+{
+    portENTER_CRITICAL(&s_lock);
+    s_cache.buzzer_known = true;
+    s_cache.buzzer = on;
+    portEXIT_CRITICAL(&s_lock);
+    publish_sub_async("buzzer", on ? "ON" : "OFF", 1, true);
+}
+
+void ha_mqtt_report_doorbell(bool on)
+{
+    portENTER_CRITICAL(&s_lock);
+    s_cache.doorbell_known = true;
+    s_cache.doorbell = on;
+    portEXIT_CRITICAL(&s_lock);
+    publish_sub_async("doorbell", on ? "ON" : "OFF", 1, true);
 }
 
 void ha_mqtt_report_brightness(int pct)

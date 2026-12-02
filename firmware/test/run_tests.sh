@@ -23,7 +23,7 @@ ${CC:-gcc} -std=c11 -O1 -g -Wall -Wextra -Werror \
     -I"$ROOT/components/transit/include" -I"$ROOT/components/ambient/include" -I"$ROOT/components/ui" -I"$ROOT/components/ota/include" -I"$ROOT/components/net/include" -I"$CJSON" \
     "$HERE/test_transit.c" \
     "$SRC/transit_parse.c" "$SRC/board.c" "$SRC/board_config.c" "$SRC/vienna_time.c" \
-    "$ROOT/components/ambient/src/ambient_calc.c" "$ROOT/components/ui/mdi_icons.c" "$ROOT/components/ota/ota_version.c" "$ROOT/components/net/http_date.c" \
+    "$ROOT/components/ambient/src/ambient_calc.c" "$ROOT/components/ambient/src/ambient_adapt.c" "$ROOT/components/ui/mdi_icons.c" "$ROOT/components/ota/ota_version.c" "$ROOT/components/net/http_date.c" \
     "$CJSON/cJSON.c" -lm \
     -o "$OUT/test_transit"
 

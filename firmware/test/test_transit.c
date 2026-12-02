@@ -7,6 +7,7 @@
 #include "transit_parse.h"
 #include "vienna_time.h"
 #include "ambient_calc.h"
+#include "ambient_adapt.h"
 #include "mdi_icons.h"
 #include "ota.h"
 #include "http_date.h"
@@ -604,6 +605,103 @@ static void test_ambient(void)
     CHECK(ambient_brightness_step(10, 12, 3) == 12);
 }
 
+/** Feed the same light for ms milliseconds in 1 s ticks; returns the last target. */
+static int adapt_run(adapt_t *a, float lux, uint32_t ms)
+{
+    int t = -1;
+    for (uint32_t done = 0; done < ms; done += 1000) {
+        t = adapt_update(a, lux, 1000);
+    }
+    return t;
+}
+
+static void test_adapt(void)
+{
+    adapt_t a;
+    adapt_init(&a, NULL);
+
+    // Nothing learned: the built-in curve; no reading yet: no target.
+    for (float lux = 0; lux < 20000; lux = lux * 1.5f + 1) {
+        CHECK(abs(adapt_curve_pct(&a.curve, lux) - ambient_brightness_for_lux(lux)) <= 1);
+    }
+    CHECK(!adapt_curve_learned(&a.curve));
+    CHECK(adapt_update(&a, -1, 1000) == -1);
+    CHECK(adapt_update(&a, 200, 1000) == 40);
+
+    // Hysteresis: small changes do nothing; brighter after 2 s, darker only after 10 s.
+    CHECK(adapt_run(&a, 220, 60000) == 40);             // +10 %
+    CHECK(adapt_run(&a, 400, 1000) == 40);              // brighter, 1 s
+    CHECK(adapt_run(&a, 400, 1000) == ambient_brightness_for_lux(400));
+    const int at400 = ambient_brightness_for_lux(400);
+    CHECK(adapt_run(&a, 200, 9000) == at400);           // darker, 9 s
+    CHECK(adapt_run(&a, 200, 1000) == 40);
+    CHECK(adapt_run(&a, 2000, 1000) == 40);             // a short flash of light: no change
+    CHECK(adapt_run(&a, 200, 5000) == 40);
+
+    // Manual adjustment: held while the light stays about the same, also for a long time.
+    adapt_init(&a, NULL);
+    adapt_run(&a, 50, 1000);
+    CHECK(a.target == 20);
+    adapt_user_set(&a, 50, 10);
+    CHECK(adapt_curve_learned(&a.curve));
+    CHECK(adapt_run(&a, 50, 3600 * 1000) == 10);
+    CHECK(adapt_run(&a, 70, 60000) == 10);              // within the hold band (x1.6)
+    CHECK(adapt_run(&a, 35, 60000) == 10);
+    // The curve now passes through the chosen value there ...
+    CHECK(abs(adapt_curve_pct(&a.curve, 50) - 10) <= 1);
+    // ... is darker around it, but unchanged far away and still monotonic.
+    CHECK(adapt_curve_pct(&a.curve, 20) < ambient_brightness_for_lux(20));
+    CHECK(adapt_curve_pct(&a.curve, 0) == ambient_brightness_for_lux(0));
+    CHECK(adapt_curve_pct(&a.curve, 1000) == ambient_brightness_for_lux(1000));
+    CHECK(adapt_curve_pct(&a.curve, 5000) == 100);
+    int prev = 0;
+    for (float lux = 0; lux < 20000; lux = lux * 1.2f + 0.5f) {
+        const int pct = adapt_curve_pct(&a.curve, lux);
+        CHECK(pct >= prev);
+        prev = pct;
+    }
+    // Leaving the band: the learned curve takes over (no jump back to 20 % at 50 lx later).
+    CHECK(adapt_run(&a, 300, 3000) == adapt_curve_pct(&a.curve, 300));
+    CHECK(adapt_run(&a, 50, 11000) == adapt_curve_pct(&a.curve, 50));
+    CHECK(abs(a.target - 10) <= 1);
+
+    // A second adjustment elsewhere keeps the first one.
+    adapt_user_set(&a, 1000, 90);
+    CHECK(abs(adapt_curve_pct(&a.curve, 1000) - 90) <= 1);
+    CHECK(abs(adapt_curve_pct(&a.curve, 50) - 10) <= 2);
+
+    // Brighter at night than the curve has for daylight: the brighter side is lifted too.
+    adapt_init(&a, NULL);
+    adapt_user_set(&a, 5, 90);
+    CHECK(adapt_curve_pct(&a.curve, 100) >= 90);
+    CHECK(adapt_curve_pct(&a.curve, 3000) == 100);
+
+    // 0 % (backlight off) can be learned for the dark.
+    adapt_init(&a, NULL);
+    adapt_user_set(&a, 0, 0);
+    CHECK(adapt_curve_pct(&a.curve, 0) == 0);
+    CHECK(adapt_curve_pct(&a.curve, 200) == 40);
+
+    // Adjusting without a reading: the value is taken, nothing learned.
+    adapt_init(&a, NULL);
+    adapt_user_set(&a, -1, 30);
+    CHECK(!adapt_curve_learned(&a.curve));
+    CHECK(adapt_update(&a, 200, 1000) == 40);
+
+    // Reset: back to the built-in curve right away.
+    adapt_user_set(&a, 200, 80);
+    CHECK(adapt_run(&a, 200, 5000) == 80);
+    adapt_reset(&a);
+    CHECK(!adapt_curve_learned(&a.curve));
+    CHECK(adapt_update(&a, 200, 1000) == 40);
+
+    // Restoring a saved curve.
+    adapt_user_set(&a, 50, 10);
+    adapt_t b;
+    adapt_init(&b, &a.curve);
+    CHECK(abs(adapt_update(&b, 50, 1000) - 10) <= 1);
+}
+
 static void test_mdi(void)
 {
     // Icon names as typed in Home Assistant, with and without the "mdi:" prefix.
@@ -723,6 +821,7 @@ int main(int argc, char **argv)
     test_oebb_mgate(fixtures);
     test_wl_efa(fixtures);
     test_ambient();
+    test_adapt();
     test_mdi();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
