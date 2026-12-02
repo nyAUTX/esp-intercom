@@ -68,6 +68,8 @@ The mechanical buzzer is the metal coil assembly on the right.
 
 ### 1.3 Interface board (ESP ↔ Fermax), fully isolated
 
+> **Current build (decided 2026-12-01):** only **OC1 (door opener)** and **OC2 (buzzer mute)** are built. The original handset stays connected and keeps handling calls and talking, so OC3, OC4 and the audio path below are not built for now. KiCad schematic of what is built (OC1, OC2 and the VEML7700): [`hardware/interface`](../hardware/interface/esp-intercom-interface.kicad_sch). There, OC2 sits in series with the buzzer coil inside the handset (one buzzer lead cut and taken out to J3).
+
 ```
                  ESP side (3.3 V, USB-powered)  ┆  Fermax side (4+N lines)
                                                 ┆

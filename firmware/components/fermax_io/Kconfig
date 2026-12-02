@@ -1,20 +1,12 @@
 menu "Fermax 4+N interface"
 
     config FERMAX_GPIO_DOOR
-        int "GPIO: OC1 door opener (terminal 1 <-> 3)"
+        int "GPIO: OC1 door opener (terminal 1 <-> 3, header pin 37)"
         default 47
 
     config FERMAX_GPIO_BUZZER_MUTE
-        int "GPIO: OC2 buzzer mute (form-B PhotoMOS, high = muted)"
+        int "GPIO: OC2 buzzer mute (form-B PhotoMOS, high = muted, header pin 39)"
         default 48
-
-    config FERMAX_GPIO_CALL_DETECT
-        int "GPIO: OC3 call detect input (terminal 4 <-> 3, active low)"
-        default 46
-
-    config FERMAX_GPIO_HOOK
-        int "GPIO: OC4 hook / audio connect"
-        default 32
 
     config FERMAX_DOOR_PULSE_DEFAULT_MS
         int "Default door opener pulse (ms)"

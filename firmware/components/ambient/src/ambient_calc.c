@@ -49,13 +49,13 @@ static const struct {
 };
 #define CURVE_N (sizeof(CURVE) / sizeof(CURVE[0]))
 
-int ambient_brightness_for_lux(float lux)
+float ambient_curve_pct(float lux)
 {
     if (lux <= CURVE[0].lux) {
-        return (int)CURVE[0].pct;
+        return CURVE[0].pct;
     }
     if (lux >= CURVE[CURVE_N - 1].lux) {
-        return (int)CURVE[CURVE_N - 1].pct;
+        return CURVE[CURVE_N - 1].pct;
     }
     const float x = log10f(lux + 1.0f);
     for (unsigned i = 1; i < CURVE_N; i++) {
@@ -63,11 +63,15 @@ int ambient_brightness_for_lux(float lux)
             const float x0 = log10f(CURVE[i - 1].lux + 1.0f);
             const float x1 = log10f(CURVE[i].lux + 1.0f);
             const float t = (x - x0) / (x1 - x0);
-            const float pct = CURVE[i - 1].pct + t * (CURVE[i].pct - CURVE[i - 1].pct);
-            return (int)lroundf(pct);
+            return CURVE[i - 1].pct + t * (CURVE[i].pct - CURVE[i - 1].pct);
         }
     }
-    return 100;
+    return 100.0f;
+}
+
+int ambient_brightness_for_lux(float lux)
+{
+    return (int)lroundf(ambient_curve_pct(lux));
 }
 
 int ambient_brightness_step(int current, int target, int max_step)

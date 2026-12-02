@@ -17,6 +17,7 @@
 #include "bsp/display.h"
 #include "nvs.h"
 #include "ambient.h"
+#include "ambient_adapt.h"
 #include "ha_mqtt.h"
 #include "ota.h"
 
@@ -25,7 +26,7 @@ extern const lv_image_dsc_t img_wien_type_x;     // ui.c / img_wien_type_x.c
 
 static lv_obj_t *s_scr;           // main settings page
 static lv_obj_t *s_conn;          // "Verbindungen" page
-static lv_obj_t *s_disp;          // "Anzeige" page
+static lv_obj_t *s_disp;          // "Präferenzen" page
 static lv_obj_t *s_home;
 static lv_obj_t *s_conn_summary;  // main page: one-line Wi-Fi / Home Assistant state
 static lv_obj_t *s_info;          // info popup (top layer), NULL when closed
@@ -517,7 +518,9 @@ static void timer_cb(lv_timer_t *t)
 
 // --------------------------------------------------------------------------
 // Brightness: manual (slider 0..100 %) or automatic from the VEML7700 light sensor.
-// Saved in NVS, reported to Home Assistant.
+// In automatic mode, moving the slider (or setting the brightness from Home Assistant) keeps
+// automatic on: the value is held while the light stays about the same and the curve learns
+// it (ambient_adapt.h). Saved in NVS, reported to Home Assistant.
 // --------------------------------------------------------------------------
 
 #define BL_MIN_PCT   0   // 0 % = backlight PWM off (screen dark; touch still works)
@@ -527,9 +530,12 @@ static lv_obj_t *s_bl_slider;
 static lv_obj_t *s_bl_value;
 static lv_obj_t *s_bl_auto_sw;
 static lv_obj_t *s_bl_lux;
+static lv_obj_t *s_bl_reset;   // "Anpassung zurücksetzen" on the Präferenzen page (only with sensor)
 static int s_bl_manual = 100;  // manual setting
 static bool s_bl_auto;         // automatic mode (only with sensor)
 static int s_bl_current = -1;  // what the backlight is set to right now
+static adapt_t s_bl_adapt;     // learned curve, hold and hysteresis
+static int s_bl_reported = -1; // last automatic target sent to Home Assistant
 
 static void bl_apply(int pct)
 {
@@ -545,6 +551,7 @@ static void bl_save(void)
     if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_u8(h, "bright", (uint8_t)s_bl_manual);
         nvs_set_u8(h, "bauto", s_bl_auto ? 1 : 0);
+        nvs_set_blob(h, "bcurve", &s_bl_adapt.curve, sizeof(s_bl_adapt.curve));
         nvs_commit(h);
         nvs_close(h);
     }
@@ -555,14 +562,17 @@ static void bl_refresh_widgets(void)
     if (s_bl_slider == NULL) {
         return;  // settings screen not built yet
     }
-    if (s_bl_auto) {
-        lv_obj_add_state(s_bl_slider, LV_STATE_DISABLED);
+    if (lv_obj_has_state(s_bl_slider, LV_STATE_PRESSED)) {
+        // being dragged: on_brightness_slider shows the value
+    } else if (s_bl_auto) {
         lv_slider_set_value(s_bl_slider, LV_MAX(s_bl_current, BL_MIN_PCT), LV_ANIM_OFF);
         lv_label_set_text_fmt(s_bl_value, "Auto %d %%", LV_MAX(s_bl_current, BL_MIN_PCT));
     } else {
-        lv_obj_remove_state(s_bl_slider, LV_STATE_DISABLED);
         lv_slider_set_value(s_bl_slider, s_bl_manual, LV_ANIM_OFF);
         lv_label_set_text_fmt(s_bl_value, "%d %%", s_bl_manual);
+    }
+    if (s_bl_reset) {
+        lv_obj_set_state(s_bl_reset, LV_STATE_DISABLED, !adapt_curve_learned(&s_bl_adapt.curve));
     }
     if (s_bl_auto_sw) {
         if (s_bl_auto) {
@@ -576,12 +586,18 @@ static void bl_refresh_widgets(void)
 void ui_brightness_init(void)
 {
     uint8_t pct = 100, autob = 0;
+    adapt_curve_t curve = { 0 };
     nvs_handle_t h;
     if (nvs_open("ui", NVS_READONLY, &h) == ESP_OK) {
         nvs_get_u8(h, "bright", &pct);
         nvs_get_u8(h, "bauto", &autob);
+        size_t len = sizeof(curve);
+        if (nvs_get_blob(h, "bcurve", &curve, &len) != ESP_OK || len != sizeof(curve)) {
+            memset(&curve, 0, sizeof(curve));
+        }
         nvs_close(h);
     }
+    adapt_init(&s_bl_adapt, &curve);
     s_bl_manual = LV_CLAMP(BL_MIN_PCT, pct, 100);
     s_bl_auto = autob && ambient_present();
     bl_apply(s_bl_manual);
@@ -592,18 +608,32 @@ void ui_brightness_init(void)
 void ui_brightness_set_manual(int pct)
 {
     s_bl_manual = LV_CLAMP(BL_MIN_PCT, pct, 100);
-    s_bl_auto = false;  // choosing a brightness means "manual"
+    if (s_bl_auto) {
+        // Automatic stays on: hold this value while the light stays, and learn it.
+        adapt_user_set(&s_bl_adapt, ambient_lux(), s_bl_manual);
+        s_bl_reported = s_bl_manual;
+    }
     bl_apply(s_bl_manual);
     bl_save();
     bl_refresh_widgets();
     ha_mqtt_report_brightness(s_bl_manual);
-    ha_mqtt_report_auto_brightness(false);
+}
+
+static void ui_brightness_reset_learned(void)
+{
+    adapt_reset(&s_bl_adapt);
+    bl_save();
+    bl_refresh_widgets();  // the backlight follows within the next seconds
 }
 
 void ui_brightness_set_auto(bool on)
 {
     s_bl_auto = on && ambient_present();
-    if (!s_bl_auto) {
+    if (s_bl_auto) {
+        const adapt_curve_t curve = s_bl_adapt.curve;  // start fresh from the (learned) curve
+        adapt_init(&s_bl_adapt, &curve);
+        s_bl_reported = -1;
+    } else {
         bl_apply(s_bl_manual);
     }
     bl_save();
@@ -624,9 +654,16 @@ void ui_brightness_tick(void)
             lv_label_set_text(s_bl_lux, "");
         }
     }
-    if (s_bl_auto && lux >= 0) {
-        const int target = ambient_brightness_for_lux(lux);
-        bl_apply(ambient_brightness_step(s_bl_current, target, BL_AUTO_STEP));
+    if (s_bl_auto) {
+        const int target = adapt_update(&s_bl_adapt, lux, 1000);
+        const bool dragging = s_bl_slider && lv_obj_has_state(s_bl_slider, LV_STATE_PRESSED);
+        if (target >= 0 && !dragging) {
+            bl_apply(ambient_brightness_step(s_bl_current, target, BL_AUTO_STEP));
+            if (target != s_bl_reported) {
+                s_bl_reported = target;  // the target, not every step of the ramp
+                ha_mqtt_report_brightness(target);
+            }
+        }
         bl_refresh_widgets();
     }
 }
@@ -645,6 +682,11 @@ static void on_brightness_slider(lv_event_t *e)
 static void on_brightness_auto(lv_event_t *e)
 {
     ui_brightness_set_auto(lv_obj_has_state(s_bl_auto_sw, LV_STATE_CHECKED));
+}
+
+static void on_brightness_reset(lv_event_t *e)
+{
+    ui_brightness_reset_learned();
 }
 
 // --------------------------------------------------------------------------
@@ -874,6 +916,7 @@ static void on_info_clicked(lv_event_t *e)
     info_section(panel, "BEDIENUNG", false);
     info_line(panel, "Zeile antippen", "Gegenrichtung (für 30 Minuten)");
     info_line(panel, "Zeile halten", "Die nächsten 15 Abfahrten mit Ziel");
+    info_line(panel, "Klingel halten", "Gegensprechanlage und Türklingel einzeln");
     info_line(panel, "Uhrzeit halten", "Einstellungen");
 
     info_section(panel, "FIRMWARE", true);
@@ -980,12 +1023,14 @@ static void build_main(void)
     bl_refresh_widgets();
 
     // Menu.
-    menu_entry(s_scr, "Anzeige", "Zugtyp-Symbole für S-Bahn und U-Bahn", on_disp_clicked);
+    menu_entry(s_scr, "Präferenzen", ambient_present() ? "Zugtyp-Symbole und gelernte Helligkeit"
+                                                        : "Zugtyp-Symbole für S-Bahn und U-Bahn",
+               on_disp_clicked);
     s_conn_summary = menu_entry(s_scr, "Verbindungen", "", on_conn_clicked);
     menu_entry(s_scr, "Info", "Bedienung und Datenquellen", on_info_clicked);
 }
 
-// ---- Anzeige page ----
+// ---- Präferenzen page ----
 
 // Switch, title + subtitle, example icon (dimmed when off).
 static void icon_switch_row(lv_obj_t *parent, int which, const char *title, const char *subtitle,
@@ -1020,11 +1065,23 @@ static void icon_switch_row(lv_obj_t *parent, int which, const char *title, cons
 
 static void build_disp(void)
 {
-    s_disp = page_create("Anzeige", on_disp_back);
+    s_disp = page_create("Präferenzen", on_disp_back);
     lv_obj_t *c = card(s_disp);
     label(c, g_ui_font.body, COLOR_MUTED, "Zugtyp-Symbole in der Detailansicht");
     icon_switch_row(c, ICONS_SBAHN, "S-Bahn", "Cityjet Desiro ML oder Doppelstock", &img_cityjet_desiro);
     icon_switch_row(c, ICONS_UBAHN, "U-Bahn", "Typ X (stufenlos) oder Typ U", &img_wien_type_x);
+
+    if (ambient_present()) {
+        // Automatic brightness learns from the slider (ambient_adapt.h); this forgets it.
+        lv_obj_t *b = card(s_disp);
+        label(b, g_ui_font.body, COLOR_MUTED, "Automatische Helligkeit");
+        lv_obj_t *t = label(b, g_ui_font.small, COLOR_MUTED, "Merkt sich den Regler je Umgebungslicht");
+        lv_obj_set_width(t, lv_pct(100));
+        lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
+        s_bl_reset = button(b, "Anpassung zurücksetzen", COLOR_ROW_PRESS, on_brightness_reset);
+        lv_obj_set_height(s_bl_reset, 64);
+        bl_refresh_widgets();
+    }
 }
 
 // ---- Verbindungen page ----

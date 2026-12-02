@@ -23,5 +23,8 @@ veml_mode_t veml7700_next_mode(veml_mode_t mode, uint16_t raw);
  */
 int ambient_brightness_for_lux(float lux);
 
+/** The same curve without rounding (percent). */
+float ambient_curve_pct(float lux);
+
 /** Move current towards target by at most max_step (smooth, no flicker). */
 int ambient_brightness_step(int current, int target, int max_step);

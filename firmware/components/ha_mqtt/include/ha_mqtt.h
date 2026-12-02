@@ -1,7 +1,8 @@
 #pragma once
 // Home Assistant integration over MQTT (MQTT discovery).
 //
-// Entities: door button, doorbell switch, display brightness (number), automatic
+// Entities: door button, bell switches (Klingel = both, Summer Gegensprechanlage = the Fermax
+// buzzer, Türklingel = state for the Zigbee doorbell, mirrored by an automation), display brightness (number), automatic
 // brightness (switch, with light sensor), illuminance (sensor), chip temperature and Wi-Fi
 // signal (diagnostic sensors), 3 device triggers for the on-screen buttons with their labels
 // and icons (text). Commands arrive through callbacks, which are called from the MQTT task
@@ -16,7 +17,9 @@
 
 typedef struct {
     void (*door_open)(void);
-    void (*bell_set)(bool on);
+    void (*bell_set)(bool on);              // bell button: buzzer and doorbell together
+    void (*buzzer_set)(bool on);            // Fermax buzzer (OC2)
+    void (*doorbell_set)(bool on);          // Zigbee doorbell (state only, HA switches the device)
     void (*brightness_set)(int pct);        // 0..100, manual brightness
     void (*auto_brightness_set)(bool on);
     void (*label_set)(int index, const char *text);  // index 0..HA_BUTTON_COUNT-1
@@ -52,7 +55,9 @@ esp_err_t ha_mqtt_configure(const char *uri, const char *user, const char *passw
 
 // State reports (cached and re-sent after every (re)connect / Home Assistant restart).
 // Non-blocking: safe to call from the LVGL task.
-void ha_mqtt_report_bell(bool on);
+void ha_mqtt_report_bell(bool on);       // bell button: buzzer or doorbell on
+void ha_mqtt_report_buzzer(bool on);
+void ha_mqtt_report_doorbell(bool on);
 void ha_mqtt_report_brightness(int pct);
 void ha_mqtt_report_auto_brightness(bool on);
 void ha_mqtt_report_label(int index, const char *text);

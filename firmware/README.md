@@ -103,7 +103,7 @@ Configured in `components/transit/src/board_config.c`:
 - Row text: Wiener Linien rows show the next train's destination (also when it ends before the terminus, e.g. Aspernstraße). The S-Bahn shows "Meidling" / "Floridsdorf"; airport trains (S7, REX 7) get an aeroplane icon.
 - Under each time: line = accessible vehicle, dot = not (`foldingRamp` for U-Bahn, `barrierFree` otherwise). Not shown for tram O or ÖBB. Green icon = live time; `*` (alternating) = departing now.
 - Holding a row opens an overview of the next 15 departures with destination (S-Bahn/REX also with the line), including ones under 5 min (grey). It updates live and closes on a tap or after 30 minutes.
-- In the long-press detail view a train icon shows the vehicle type. S-Bahn: double-deck Cityjet if the ÖBB remarks list a "Ruhezone" (code `HD`), otherwise Cityjet Desiro ML. U1/U2: type X for step-free departures (`_` under the time), type U for the others (`.`); timetable entries without that flag get no icon. S-Bahn and U-Bahn icons can be switched off separately in Settings → Anzeige. When mgate fails and the board falls back to stboard.exe (no remarks), each train keeps the type from the previous update: same line, same planned departure. Cancelled ÖBB trains (mgate `dCncl`, stboard status "Ausfall") don't appear among the three times on the home screen. The detail view lists them with the planned time ("16:25") in grey and the train icon dimmed, with one red line through both. Wiener Linien data has no cancellations. To test the display, menuconfig → Departures (ÖBB) → "Mock: fake a cancellation and a delay" marks the 2nd departure in every ÖBB direction as cancelled and the 3rd as 4 minutes late, and gives the O tram towards Bruno-Marek-Allee a single departure 60 minutes after the start (off by default). It lives in the git-ignored `sdkconfig`, so local USB flashes keep it, while CI builds releases from `sdkconfig.defaults` without it. A release build (`FW_VERSION` set) with the mock on stops with an error, so a mock never reaches the boards via OTA. Late ÖBB trains (real-time later than planned) show their time in red; in the overview the icon is dimmed and the delay ("+4", red) sits on top of it, or the delay shows on its own when the train type is unknown. With the icons off, the minutes move to the right edge and a delay shows only as the red time. Images: `components/ui/assets/cityjet_*.png` and `wien_type_*.png` (1x pixel art, unscaled), converted with `tools/png_to_lvgl.py`.
+- In the long-press detail view a train icon shows the vehicle type. S-Bahn: double-deck Cityjet if the ÖBB remarks list a "Ruhezone" (code `HD`), otherwise Cityjet Desiro ML. U1/U2: type X for step-free departures (`_` under the time), type U for the others (`.`); timetable entries without that flag get no icon. S-Bahn and U-Bahn icons can be switched off separately in Settings → Präferenzen. When mgate fails and the board falls back to stboard.exe (no remarks), each train keeps the type from the previous update: same line, same planned departure. Cancelled ÖBB trains (mgate `dCncl`, stboard status "Ausfall") don't appear among the three times on the home screen. The detail view lists them with the planned time ("16:25") in grey and the train icon dimmed, with one red line through both. Wiener Linien data has no cancellations. To test the display, menuconfig → Departures (ÖBB) → "Mock: fake a cancellation and a delay" marks the 2nd departure in every ÖBB direction as cancelled and the 3rd as 4 minutes late, and gives the O tram towards Bruno-Marek-Allee a single departure 60 minutes after the start (off by default). It lives in the git-ignored `sdkconfig`, so local USB flashes keep it, while CI builds releases from `sdkconfig.defaults` without it. A release build (`FW_VERSION` set) with the mock on stops with an error, so a mock never reaches the boards via OTA. Late ÖBB trains (real-time later than planned) show their time in red; in the overview the icon is dimmed and the delay ("+4", red) sits on top of it, or the delay shows on its own when the train type is unknown. With the icons off, the minutes move to the right edge and a delay shows only as the red time. Images: `components/ui/assets/cityjet_*.png` and `wien_type_*.png` (1x pixel art, unscaled), converted with `tools/png_to_lvgl.py`.
 - The long-press detail view fills the screen below the clock, lists the next 15 departures and shows when the data was last updated (red when older than 5 minutes). Its title is the direction name alone.
 - Disruptions (Wiener Linien "Störungen", requested together with the departures): a yellow warning triangle sits on the line badge (U1, U2, O). The detail view shows the text in a yellow banner at the bottom, in one line that scrolls; it takes the place of the last departure. Elevator notices are left out. The mock adds a test disruption on U2.
 - S-Bahn towards Meidling: while that direction has no departures at all (Stammstrecke closure), the row and detail view show "Nächste Abfahrt: Oktober 2027" (`next_service` in `board_config.c`; fixed text for now).
@@ -118,7 +118,7 @@ Configured in `components/transit/src/board_config.c`:
 ## Intercom controls (home screen)
 
 - **Open door** (door icon): one tap sends a door-opener pulse (`FERMAX_DOOR_PULSE_DEFAULT_MS`, hard cap `FERMAX_DOOR_PULSE_MAX_MS`); the button is green for 2 s.
-- **Doorbell** (bell / crossed-out bell): tap to mute or unmute the Fermax buzzer; blue = on, red = muted. The setting is saved in NVS.
+- **Bell button** (alarm-bell icon = Fermax buzzer, bell icon = Zigbee doorbell; crossed out and dimmed while muted): tap mutes both, or switches both on again if both are muted; blue = at least one rings, red = both muted. Hold it for two icon buttons above it, one for each (blue = rings, red = muted; tap beside them to close). The settings are saved in NVS.
 - Settings → **Helligkeit**: slider 0–100 % (0 % = backlight off), saved in NVS and applied at start-up.
 
 ## Light sensor (optional)
@@ -134,6 +134,13 @@ Adafruit VEML7700 breakout on the board's I2C bus (address `0x10`), which it sha
 
 The sensor is detected at start-up (log: `ambient: VEML7700 found`). It is read every second with automatic range switching (~0–2000 lx fine, up to ~35000 lx coarse). With the sensor, Settings shows the lux value and an **Automatisch** switch; the backlight then follows a log curve (dark room 1–3 %, living room 20–40 %, daylight 100 %), changing at most 3 % per second. Without a sensor everything else works as before.
 
+Automatic brightness learns from the slider, similar to adaptive brightness on Android phones (`components/ambient/src/ambient_adapt.c`):
+
+- Moving the slider while **Automatisch** is on keeps automatic on. The chosen value is held as long as the light stays within a factor of about 1.6 of the light at that moment, however long that is.
+- The curve learns the value at that light level: the correction is stored for five light ranges (about 0, 10, 100, 1000 and 10000 lx) and only the two ranges around the current light are changed, so an evening adjustment doesn't change daylight. More light never gives a darker screen.
+- A new brightness is only chosen after the light has changed by more than about 20 %: after 2 s when it gets brighter, after 10 s when it gets darker, so shadows don't make it flicker.
+- **Anpassung zurücksetzen** in Settings → Präferenzen goes back to the built-in curve. The learned curve is saved in NVS (`ui/bcurve`).
+
 ## Home Assistant (MQTT)
 
 Set the broker on the device: hold the clock → Settings → **Home Assistant → Einrichten** (broker e.g. `192.168.1.10`, which becomes `mqtt://192.168.1.10`; user; password, where an empty field keeps the stored one; an empty broker turns MQTT off). Stored in NVS. Alternatively in `idf.py menuconfig` → **Home Assistant (MQTT)** (used until something is saved on the device). The device then appears automatically through MQTT discovery as **Intercom**:
@@ -141,8 +148,10 @@ Set the broker on the device: hold the clock → Settings → **Home Assistant �
 | Entity | Type | Notes |
 |---|---|---|
 | Tür öffnen | button | sends one door-opener pulse; can be disabled in menuconfig (`HA_MQTT_DOOR_ENABLE`) |
-| Klingel | switch | mute/unmute the bell, synced with the button on the screen |
-| Helligkeit | number 0–100 % | sets the brightness manually (switches automatic off) |
+| Klingel | switch | the bell button: on while the buzzer or the doorbell is on; switching it sets both |
+| Summer Gegensprechanlage | switch | the Fermax buzzer (OC2) |
+| Türklingel | switch | state of the Zigbee doorbell; the device itself is switched by a Home Assistant automation (below) |
+| Helligkeit | number 0–100 % | with automatic off: sets the brightness. With automatic on: works like the slider (held while the light stays, learned); shows the automatic target |
 | Automatische Helligkeit | switch | only with light sensor |
 | Umgebungslicht | sensor (lx) | only with light sensor; sent on >10 % change, at least every minute |
 | Taste 1–3 Beschriftung | text (configuration) | label of the three buttons on the home screen (max. 16 characters, saved on the device; empty = icon only) |
@@ -152,6 +161,32 @@ Set the broker on the device: hold the clock → Settings → **Home Assistant �
 | Taste 1–3 | device trigger | "Taste N gedrückt": use it as an automation trigger |
 
 Topics live under `esp-intercom/intercom_<mac>/…`, availability under `…/status` (last will `offline`). When Home Assistant restarts, the device announces itself again.
+
+**Zigbee doorbell:** the device only stores the state of the "Türklingel" switch; an automation in Home Assistant switches the doorbell itself, in both directions. Replace `switch.zigbee_doorbell` with the doorbell's entity (if it mutes through a volume or melody entity, use that service instead):
+
+```yaml
+automation:
+  - alias: "Türklingel: intercom -> Zigbee"
+    triggers:
+      - trigger: state
+        entity_id: switch.intercom_<mac>_doorbell
+        to: ["on", "off"]
+    actions:
+      - action: "switch.turn_{{ trigger.to_state.state }}"
+        target:
+          entity_id: switch.zigbee_doorbell
+  - alias: "Türklingel: Zigbee -> intercom"
+    triggers:
+      - trigger: state
+        entity_id: switch.zigbee_doorbell
+        to: ["on", "off"]
+    actions:
+      - action: "switch.turn_{{ trigger.to_state.state }}"
+        target:
+          entity_id: switch.intercom_<mac>_doorbell
+```
+
+Neither loops: a switch that is already in the requested state publishes nothing new, so the second automation doesn't fire again.
 
 **Security:** anyone who can publish to the broker can open the door. Use broker authentication (the Mosquitto add-on requires it by default) or turn `HA_MQTT_DOOR_ENABLE` off.
 
@@ -181,5 +216,7 @@ Configurable under **Fermax 4+N interface** in menuconfig.
 |---|---|---|
 | OC1 door opener | 47 | 37 |
 | OC2 buzzer mute | 48 | 39 |
-| OC3 call detect (in) | 46 | 35 |
-| OC4 hook / audio | 32 | 31 |
+
+The original handset stays connected for calls and talking, so the ESP needs only these two outputs. Schematic (KiCad 10, together with the light sensor): [`hardware/interface`](../hardware/interface/esp-intercom-interface.kicad_sch).
+
+![Interface schematic](../docs/images/interface-schematic.svg)
