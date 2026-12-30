@@ -218,6 +218,8 @@ void ha_mqtt_report_brightness(int pct) { ESP_LOGI("ha", "report: brightness %d 
 void ha_mqtt_report_auto_brightness(bool on) { ESP_LOGI("ha", "report: automatic brightness %s", on ? "on" : "off"); }
 void ha_mqtt_report_label(int i, const char *text) { ESP_LOGI("ha", "report: button %d label \"%s\"", i + 1, text); }
 void ha_mqtt_report_icon(int i, const char *icon) { ESP_LOGI("ha", "report: button %d icon \"%s\"", i + 1, icon); }
+void ha_mqtt_report_icon_off(int i, const char *icon) { ESP_LOGI("ha", "report: button %d icon (off) \"%s\"", i + 1, icon); }
+void ha_mqtt_report_button_state(int i, ha_button_state_t state) { ESP_LOGI("ha", "report: button %d state %s", i + 1, ha_button_state_payload(state)); }
 void ha_mqtt_report_lux(float lux) { (void)lux; }
 void ha_mqtt_report_temperature(float celsius) { (void)celsius; }
 void ha_mqtt_report_rssi(int dbm) { (void)dbm; }

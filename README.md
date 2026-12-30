@@ -21,7 +21,7 @@ Departure monitor (Wiener Linien + ÖBB) and Fermax 4+N intercom replacement, bu
 - **Directions:** tap a row to see the opposite direction. Hold a row for the next 15 departures with destination, line, train type, delays and cancellations.
 - **Disruptions:** Wiener Linien disruptions put a warning triangle on the line badge. The detail view shows the text in a scrolling banner.
 - **Intercom:** opens the building door and mutes or unmutes the Fermax doorbell, wired to the 4+N lines through isolated outputs.
-- **Home Assistant:** three configurable buttons (label and Material Design icon set from Home Assistant), plus door, bell, brightness and sensors over MQTT discovery.
+- **Home Assistant:** three configurable buttons (label, Material Design icon and an optional on/off state set from Home Assistant), plus door, bell, brightness and sensors over MQTT discovery.
 - **Updates:** installs new GitHub releases over the air, with automatic rollback.
 - **Settings:** hold the clock. Brightness (manual or from a light sensor), train icons, Wi-Fi, Home Assistant, firmware info.
 

@@ -5,11 +5,13 @@
 // buzzer, Türklingel = state for the Zigbee doorbell, mirrored by an automation), display brightness (number), automatic
 // brightness (switch, with light sensor), illuminance (sensor), chip temperature and Wi-Fi
 // signal (diagnostic sensors), 3 device triggers for the on-screen buttons with their labels
-// and icons (text). Commands arrive through callbacks, which are called from the MQTT task
+// and icons (text) and an optional on/off state (switch) with its own icon for "off" (text).
+// Commands arrive through callbacks, which are called from the MQTT task
 // (queue them to the LVGL task instead of touching LVGL there).
 
 #include <stdbool.h>
 #include "esp_err.h"
+#include "ha_button.h"
 
 #define HA_BUTTON_COUNT 3
 #define HA_LABEL_MAX    16
@@ -24,6 +26,8 @@ typedef struct {
     void (*auto_brightness_set)(bool on);
     void (*label_set)(int index, const char *text);  // index 0..HA_BUTTON_COUNT-1
     void (*icon_set)(int index, const char *icon);   // "mdi:lightbulb" or "" (no icon)
+    void (*icon_off_set)(int index, const char *icon);  // shown while the state is off, "" = same icon
+    void (*state_set)(int index, ha_button_state_t state);
 } ha_callbacks_t;
 
 typedef enum {
@@ -62,6 +66,8 @@ void ha_mqtt_report_brightness(int pct);
 void ha_mqtt_report_auto_brightness(bool on);
 void ha_mqtt_report_label(int index, const char *text);
 void ha_mqtt_report_icon(int index, const char *icon);
+void ha_mqtt_report_icon_off(int index, const char *icon);
+void ha_mqtt_report_button_state(int index, ha_button_state_t state);
 void ha_mqtt_report_lux(float lux);          // throttled internally
 void ha_mqtt_report_temperature(float celsius);
 void ha_mqtt_report_rssi(int dbm);

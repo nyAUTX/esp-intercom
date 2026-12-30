@@ -59,6 +59,10 @@ static struct {
     char label[HA_BUTTON_COUNT][HA_LABEL_MAX + 1];
     bool icon_known[HA_BUTTON_COUNT];
     char icon[HA_BUTTON_COUNT][HA_ICON_MAX + 1];
+    bool icon_off_known[HA_BUTTON_COUNT];
+    char icon_off[HA_BUTTON_COUNT][HA_ICON_MAX + 1];
+    bool state_known[HA_BUTTON_COUNT];
+    ha_button_state_t state[HA_BUTTON_COUNT];
     float lux;
     float lux_sent;
     int64_t lux_sent_us;
@@ -227,6 +231,22 @@ static void announce_all(void)
                  i, s_base, i, s_base, i, HA_ICON_MAX);
         announce("text", obj, f);
 
+        snprintf(obj, sizeof(obj), "icon_off_%d", i);
+        snprintf(f, sizeof(f),
+                 "\"name\":\"Taste %d Symbol (aus)\",\"stat_t\":\"%s/icon_off/%d\",\"cmd_t\":\"%s/icon_off/%d/set\","
+                 "\"max\":%d,\"icon\":\"mdi:emoticon-outline\",\"ent_cat\":\"config\"",
+                 i, s_base, i, s_base, i, HA_ICON_MAX);
+        announce("text", obj, f);
+
+        // Only what the tile shows: a Home Assistant automation mirrors e.g. a light to it.
+        // "config", so that "turn off everything in this area" leaves it alone.
+        snprintf(obj, sizeof(obj), "state_%d", i);
+        snprintf(f, sizeof(f),
+                 "\"name\":\"Taste %d Zustand\",\"stat_t\":\"%s/state/%d\",\"cmd_t\":\"%s/state/%d/set\","
+                 "\"icon\":\"mdi:toggle-switch-outline\",\"ent_cat\":\"config\"",
+                 i, s_base, i, s_base, i);
+        announce("switch", obj, f);
+
         // Device trigger: shows up in the automation editor as "Taste i gedrückt".
         char topic[128];
         snprintf(topic, sizeof(topic), DISCOVERY_PREFIX "/device_automation/%s/button_%d/config", s_id, i);
@@ -276,6 +296,14 @@ static void publish_states(void)
             snprintf(sub, sizeof(sub), "icon/%d", i + 1);
             publish_sub_now(sub, c.icon[i], 1, true);
         }
+        if (c.icon_off_known[i]) {
+            snprintf(sub, sizeof(sub), "icon_off/%d", i + 1);
+            publish_sub_now(sub, c.icon_off[i], 1, true);
+        }
+        if (c.state_known[i]) {
+            snprintf(sub, sizeof(sub), "state/%d", i + 1);
+            publish_sub_now(sub, ha_button_state_payload(c.state[i]), 1, true);
+        }
     }
     char v[16];
     if (s_has_sensor && c.lux >= 0) {
@@ -295,7 +323,7 @@ static void publish_states(void)
 static void subscribe_all(void)
 {
     const char *subs[] = { "door/press", "bell/set", "buzzer/set", "doorbell/set", "brightness/set", "auto_brightness/set", "label/+/set",
-                           "icon/+/set" };
+                           "icon/+/set", "icon_off/+/set", "state/+/set" };
     for (size_t i = 0; i < sizeof(subs) / sizeof(subs[0]); i++) {
         char topic[TOPIC_MAX];
         snprintf(topic, sizeof(topic), "%s/%s", s_base, subs[i]);
@@ -377,6 +405,16 @@ static void handle_message(const char *topic, const char *payload)
             char icon[HA_ICON_MAX + 1];
             strlcpy(icon, payload, sizeof(icon));
             s_cb->icon_set(i, icon);
+        }
+    } else if ((i = button_index(sub, "icon_off/")) >= 0) {
+        if (s_cb->icon_off_set) {
+            char icon[HA_ICON_MAX + 1];
+            strlcpy(icon, payload, sizeof(icon));
+            s_cb->icon_off_set(i, icon);
+        }
+    } else if ((i = button_index(sub, "state/")) >= 0) {
+        if (s_cb->state_set) {
+            s_cb->state_set(i, ha_button_state_parse(payload));
         }
     }
 }
@@ -658,6 +696,34 @@ void ha_mqtt_report_icon(int index, const char *icon)
     char sub[16];
     snprintf(sub, sizeof(sub), "icon/%d", index + 1);
     publish_sub_async(sub, icon, 1, true);
+}
+
+void ha_mqtt_report_icon_off(int index, const char *icon)
+{
+    if (index < 0 || index >= HA_BUTTON_COUNT) {
+        return;
+    }
+    portENTER_CRITICAL(&s_lock);
+    s_cache.icon_off_known[index] = true;
+    strlcpy(s_cache.icon_off[index], icon, sizeof(s_cache.icon_off[index]));
+    portEXIT_CRITICAL(&s_lock);
+    char sub[16];
+    snprintf(sub, sizeof(sub), "icon_off/%d", index + 1);
+    publish_sub_async(sub, icon, 1, true);
+}
+
+void ha_mqtt_report_button_state(int index, ha_button_state_t state)
+{
+    if (index < 0 || index >= HA_BUTTON_COUNT) {
+        return;
+    }
+    portENTER_CRITICAL(&s_lock);
+    s_cache.state_known[index] = true;
+    s_cache.state[index] = state;
+    portEXIT_CRITICAL(&s_lock);
+    char sub[16];
+    snprintf(sub, sizeof(sub), "state/%d", index + 1);
+    publish_sub_async(sub, ha_button_state_payload(state), 1, true);
 }
 
 void ha_mqtt_report_lux(float lux)

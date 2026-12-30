@@ -1101,11 +1101,11 @@ static void on_door_clicked(lv_event_t *e)
     door_open();
 }
 
-static void save_u8(const char *key, bool on)
+static void save_u8(const char *key, uint8_t value)
 {
     nvs_handle_t h;
     if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_u8(h, key, on ? 1 : 0);
+        nvs_set_u8(h, key, value);
         nvs_commit(h);
         nvs_close(h);
     }
@@ -1324,6 +1324,8 @@ static lv_obj_t *icon_button(lv_obj_t *parent, uint32_t bg, const lv_image_dsc_t
 // Three configurable square buttons: each fires a Home Assistant device trigger. Label and
 // icon are set from Home Assistant (text entities) and saved in NVS. Icon + label: icon on
 // top; icon only: a bigger icon; label only: just the text.
+// Optional on/off state per button, also set from Home Assistant: blue = on, red with a dimmed
+// icon (or the second icon) = off, like the bell button. Without a state the tile stays neutral.
 // --------------------------------------------------------------------------
 
 #define HA_TILE       220  // square tiles: 3 x 220 + 2 x 14 = 688 px (screen width minus margins)
@@ -1336,6 +1338,8 @@ static lv_obj_t *s_ha_lbl[HA_BUTTON_COUNT];
 static int64_t s_ha_flash_until[HA_BUTTON_COUNT];
 static char s_ha_text[HA_BUTTON_COUNT][HA_LABEL_MAX + 1];
 static uint32_t s_ha_cp[HA_BUTTON_COUNT];  // icon code point, 0 = none
+static uint32_t s_ha_cp_off[HA_BUTTON_COUNT];  // icon while the state is off, 0 = same icon
+static ha_button_state_t s_ha_state[HA_BUTTON_COUNT];
 static const lv_font_t *s_mdi_small;
 static const lv_font_t *s_mdi_big;
 
@@ -1364,12 +1368,24 @@ static void utf8_encode(uint32_t cp, char out[5])
 
 static void ha_tile_refresh(int i)
 {
-    const bool has_icon = s_ha_cp[i] != 0;
+    const bool has_state = s_ha_state[i] != HA_BUTTON_STATE_NONE;
+    const bool on = s_ha_state[i] == HA_BUTTON_STATE_ON;
+    const uint32_t cp = ha_button_icon(s_ha_state[i], s_ha_cp[i], s_ha_cp_off[i]);
+    const bool has_icon = cp != 0;
     const bool has_text = s_ha_text[i][0] != '\0';
+
+    if (s_ha_flash_until[i] == 0) {  // else ha_cmd_timer_cb refreshes the tile after the flash
+        if (has_state) {
+            button_show(s_ha_btn[i], on);
+        } else {
+            lv_obj_set_style_bg_color(s_ha_btn[i], lv_color_hex(COLOR_ROW), 0);
+        }
+    }
+    icon_dim(s_ha_icon[i], !has_state || on);
 
     if (has_icon) {
         char glyph[5];
-        utf8_encode(s_ha_cp[i], glyph);
+        utf8_encode(cp, glyph);
         lv_obj_set_style_text_font(s_ha_icon[i], has_text ? s_mdi_small : s_mdi_big, 0);
         lv_label_set_text(s_ha_icon[i], glyph);
         lv_obj_remove_flag(s_ha_icon[i], LV_OBJ_FLAG_HIDDEN);
@@ -1381,7 +1397,7 @@ static void ha_tile_refresh(int i)
         char fallback[12];
         snprintf(fallback, sizeof(fallback), "Taste %d", i + 1);
         lv_label_set_text(s_ha_lbl[i], has_text ? s_ha_text[i] : fallback);
-        lv_obj_set_style_text_color(s_ha_lbl[i], lv_color_hex(has_text ? COLOR_TEXT : COLOR_MUTED), 0);
+        lv_obj_set_style_text_color(s_ha_lbl[i], lv_color_hex(has_text || has_state ? COLOR_TEXT : COLOR_MUTED), 0);
         // Label only: the bigger row font; under an icon: the body font, up to two lines.
         lv_obj_set_style_text_font(s_ha_lbl[i], has_icon ? g_ui_font.body : g_ui_font.label, 0);
         lv_obj_remove_flag(s_ha_lbl[i], LV_OBJ_FLAG_HIDDEN);
@@ -1412,7 +1428,7 @@ static void ha_label_set(int i, const char *text, bool save)
     ha_mqtt_report_label(i, text);
 }
 
-static void ha_icon_set(int i, const char *icon, bool save)
+static uint32_t ha_icon_codepoint(int i, const char *icon)
 {
     uint32_t cp = 0;
     if (icon[0]) {
@@ -1422,7 +1438,12 @@ static void ha_icon_set(int i, const char *icon, bool save)
             cp = mdi_codepoint("mdi:help-circle-outline");  // visible hint: the name is wrong
         }
     }
-    s_ha_cp[i] = cp;
+    return cp;
+}
+
+static void ha_icon_set(int i, const char *icon, bool save)
+{
+    s_ha_cp[i] = ha_icon_codepoint(i, icon);
     ha_tile_refresh(i);
     if (save) {
         char key[8];
@@ -1432,13 +1453,40 @@ static void ha_icon_set(int i, const char *icon, bool save)
     ha_mqtt_report_icon(i, icon);
 }
 
+static void ha_icon_off_set(int i, const char *icon, bool save)
+{
+    s_ha_cp_off[i] = ha_icon_codepoint(i, icon);
+    ha_tile_refresh(i);
+    if (save) {
+        char key[8];
+        snprintf(key, sizeof(key), "icoff%d", i + 1);
+        nvs_save_str(key, icon);
+    }
+    ha_mqtt_report_icon_off(i, icon);
+}
+
+static void ha_state_set(int i, ha_button_state_t state, bool save)
+{
+    const bool changed = state != s_ha_state[i];
+    s_ha_state[i] = state;
+    ha_tile_refresh(i);
+    if (save && changed) {  // may be set often: no flash write without a change
+        char key[8];
+        snprintf(key, sizeof(key), "state%d", i + 1);
+        save_u8(key, (uint8_t)state);
+    }
+    ha_mqtt_report_button_state(i, state);
+}
+
 static void on_ha_button(lv_event_t *e)
 {
     const int i = (int)(uintptr_t)lv_event_get_user_data(e);
     const bool ok = ha_mqtt_state() == HA_STATE_CONNECTED;
     ha_mqtt_button_pressed(i);
-    // Feedback: green = sent to Home Assistant, red = not connected.
-    lv_obj_set_style_bg_color(s_ha_btn[i], lv_color_hex(ok ? COLOR_REALTIME : COLOR_ERROR), 0);
+    // Feedback: green = sent to Home Assistant, red = not connected (neutral on a tile that is
+    // already red because its state is off).
+    const uint32_t failed = s_ha_state[i] == HA_BUTTON_STATE_OFF ? COLOR_ROW : COLOR_ERROR;
+    lv_obj_set_style_bg_color(s_ha_btn[i], lv_color_hex(ok ? COLOR_REALTIME : failed), 0);
     s_ha_flash_until[i] = now_ms() + 600;
 }
 
@@ -1500,6 +1548,20 @@ static void build_ha_buttons(lv_obj_t *scr)
             icon[0] = '\0';
         }
         ha_icon_set(i, icon, false);
+
+        len = sizeof(icon);
+        snprintf(key, sizeof(key), "icoff%d", i + 1);
+        if (h == 0 || nvs_get_str(h, key, icon, &len) != ESP_OK) {
+            icon[0] = '\0';
+        }
+        ha_icon_off_set(i, icon, false);
+
+        uint8_t state = HA_BUTTON_STATE_NONE;
+        snprintf(key, sizeof(key), "state%d", i + 1);
+        if (h) {
+            nvs_get_u8(h, key, &state);
+        }
+        ha_state_set(i, state <= HA_BUTTON_STATE_ON ? (ha_button_state_t)state : HA_BUTTON_STATE_NONE, false);
     }
     if (h) {
         nvs_close(h);
@@ -1509,11 +1571,12 @@ static void build_ha_buttons(lv_obj_t *scr)
 // Commands from Home Assistant arrive on the MQTT task. They are queued and applied here in
 // the LVGL task: taking the display lock from the MQTT task could deadlock against the LVGL
 // task publishing a state report through the MQTT client.
-typedef enum { HA_CMD_DOOR, HA_CMD_BELL, HA_CMD_BUZZER, HA_CMD_DOORBELL, HA_CMD_BRIGHTNESS, HA_CMD_AUTO, HA_CMD_LABEL, HA_CMD_ICON } ha_cmd_type_t;
+typedef enum { HA_CMD_DOOR, HA_CMD_BELL, HA_CMD_BUZZER, HA_CMD_DOORBELL, HA_CMD_BRIGHTNESS, HA_CMD_AUTO, HA_CMD_LABEL, HA_CMD_ICON,
+               HA_CMD_ICON_OFF, HA_CMD_STATE } ha_cmd_type_t;
 typedef struct {
     ha_cmd_type_t type;
     int value;
-    char text[HA_ICON_MAX + 1];  // label or icon name
+    char text[HA_ICON_MAX + 1];  // label, icon name or state payload
 } ha_cmd_t;
 
 static QueueHandle_t s_ha_q;
@@ -1537,6 +1600,8 @@ static void cb_brightness(int pct) { ha_queue(HA_CMD_BRIGHTNESS, pct, NULL); }
 static void cb_auto(bool on) { ha_queue(HA_CMD_AUTO, on, NULL); }
 static void cb_label(int i, const char *text) { ha_queue(HA_CMD_LABEL, i, text); }
 static void cb_icon(int i, const char *icon) { ha_queue(HA_CMD_ICON, i, icon); }
+static void cb_icon_off(int i, const char *icon) { ha_queue(HA_CMD_ICON_OFF, i, icon); }
+static void cb_state(int i, ha_button_state_t state) { ha_queue(HA_CMD_STATE, i, ha_button_state_payload(state)); }
 
 static const ha_callbacks_t s_ha_callbacks = {
     .door_open = cb_door,
@@ -1547,6 +1612,8 @@ static const ha_callbacks_t s_ha_callbacks = {
     .auto_brightness_set = cb_auto,
     .label_set = cb_label,
     .icon_set = cb_icon,
+    .icon_off_set = cb_icon_off,
+    .state_set = cb_state,
 };
 
 const ha_callbacks_t *ui_ha_callbacks(void)
@@ -1588,12 +1655,22 @@ static void ha_cmd_timer_cb(lv_timer_t *t)
                 ha_icon_set(c.value, c.text, true);
             }
             break;
+        case HA_CMD_ICON_OFF:
+            if (c.value >= 0 && c.value < HA_BUTTON_COUNT) {
+                ha_icon_off_set(c.value, c.text, true);
+            }
+            break;
+        case HA_CMD_STATE:
+            if (c.value >= 0 && c.value < HA_BUTTON_COUNT) {
+                ha_state_set(c.value, ha_button_state_parse(c.text), true);
+            }
+            break;
         }
     }
     for (int i = 0; i < HA_BUTTON_COUNT; i++) {
         if (s_ha_flash_until[i] && now_ms() >= s_ha_flash_until[i]) {
             s_ha_flash_until[i] = 0;
-            lv_obj_set_style_bg_color(s_ha_btn[i], lv_color_hex(COLOR_ROW), 0);
+            ha_tile_refresh(i);
         }
     }
 }
@@ -1719,7 +1796,7 @@ void ui_init(void)
 
     build_controls(scr);
     build_ha_buttons(scr);
-    s_ha_q = xQueueCreate(8, sizeof(ha_cmd_t));
+    s_ha_q = xQueueCreate(16, sizeof(ha_cmd_t));  // a scene may set all four values of all buttons
     lv_timer_create(ha_cmd_timer_cb, 100, NULL);
 
     s_status = text_label(scr, g_ui_font.small, COLOR_MUTED, "");

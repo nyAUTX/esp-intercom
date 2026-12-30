@@ -11,6 +11,7 @@
 #include "mdi_icons.h"
 #include "ota.h"
 #include "http_date.h"
+#include "ha_button.h"
 #include "fermax_relay.h"
 
 static int g_failures;
@@ -832,6 +833,30 @@ static void test_http_date(void)
     CHECK(!http_date_parse(NULL, &t));
 }
 
+static void test_ha_button(void)
+{
+    CHECK(ha_button_state_parse("ON") == HA_BUTTON_STATE_ON);
+    CHECK(ha_button_state_parse("on") == HA_BUTTON_STATE_ON);
+    CHECK(ha_button_state_parse("1") == HA_BUTTON_STATE_ON);
+    CHECK(ha_button_state_parse("OFF") == HA_BUTTON_STATE_OFF);
+    CHECK(ha_button_state_parse("false") == HA_BUTTON_STATE_OFF);
+    // Cleared, or the mirrored entity has no on/off state: back to a plain button.
+    CHECK(ha_button_state_parse("") == HA_BUTTON_STATE_NONE);
+    CHECK(ha_button_state_parse("None") == HA_BUTTON_STATE_NONE);
+    CHECK(ha_button_state_parse("unavailable") == HA_BUTTON_STATE_NONE);
+
+    // What is reported back parses to the same state.
+    for (int s = HA_BUTTON_STATE_NONE; s <= HA_BUTTON_STATE_ON; s++) {
+        CHECK((int)ha_button_state_parse(ha_button_state_payload((ha_button_state_t)s)) == s);
+    }
+
+    // The second icon only while off, and only if there is one.
+    CHECK(ha_button_icon(HA_BUTTON_STATE_NONE, 0xF0335, 0xF0E4F) == 0xF0335);
+    CHECK(ha_button_icon(HA_BUTTON_STATE_ON, 0xF0335, 0xF0E4F) == 0xF0335);
+    CHECK(ha_button_icon(HA_BUTTON_STATE_OFF, 0xF0335, 0xF0E4F) == 0xF0E4F);
+    CHECK(ha_button_icon(HA_BUTTON_STATE_OFF, 0xF0335, 0) == 0xF0335);
+}
+
 static void test_fermax_relay(void)
 {
     // Normally closed (default): energised = muted, off = rings (fail-safe).
@@ -850,6 +875,7 @@ int main(int argc, char **argv)
     test_board_merge();
     test_ota_version();
     test_http_date();
+    test_ha_button();
     test_fermax_relay();
     test_wl(fixtures);
     test_wl_traffic_info(fixtures);

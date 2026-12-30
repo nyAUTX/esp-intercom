@@ -202,6 +202,8 @@ Set the broker on the device: hold the clock → Settings → **Home Assistant �
 | Umgebungslicht | sensor (lx) | only with light sensor; sent on >10 % change, at least every minute |
 | Taste 1–3 Beschriftung | text (configuration) | label of the three buttons on the home screen (max. 16 characters, saved on the device; empty = icon only) |
 | Taste 1–3 Symbol | text (configuration) | icon of the button, as in Home Assistant: `mdi:lightbulb`, `mdi:garage`, `mdi:blinds` … (all ~7400 [Material Design Icons](https://pictogrammers.com/library/mdi/); empty = no icon; unknown name = question mark) |
+| Taste 1–3 Symbol (aus) | text (configuration) | second icon, shown while the state of the button is off, e.g. `mdi:lightbulb-off`; empty = the normal icon, dimmed |
+| Taste 1–3 Zustand | switch (configuration) | optional on/off state shown on the button (below). It only changes the tile; pressing the button doesn't change it |
 | Chip-Temperatur | sensor (°C, diagnostic) | ESP32-P4 internal sensor, every minute. Measures the chip, which runs warmer than the room |
 | WLAN-Signal | sensor (dBm, diagnostic) | every minute |
 | Taste 1–3 | device trigger | "Taste N gedrückt": use it as an automation trigger |
@@ -234,11 +236,46 @@ automation:
 
 Neither loops: a switch that is already in the requested state publishes nothing new, so the second automation doesn't fire again.
 
+**Button state:** set "Taste N Zustand" to show on the button whether something is on or off. As on the bell button, blue = on and red with a dimmed icon = off; with "Taste N Symbol (aus)" the icon changes too. The state is saved on the device. A button whose state was never set looks and works as before.
+
+Example: button 1 toggles a light and shows its state. Replace `light.living_room` with your light and `switch.intercom_<mac>_state_1` with the entity of "Taste 1 Zustand":
+
+```yaml
+automation:
+  - alias: "Taste 1: toggle the light"
+    triggers:
+      - trigger: mqtt
+        topic: esp-intercom/intercom_<mac>/button/1
+        payload: "press"
+    actions:
+      - action: light.toggle
+        target:
+          entity_id: light.living_room
+  - alias: "Taste 1: show the light's state"
+    triggers:
+      - trigger: state
+        entity_id: light.living_room
+        to: ["on", "off"]
+      - trigger: state  # intercom is back online: catch up
+        entity_id: switch.intercom_<mac>_state_1
+        from: "unavailable"
+    conditions:
+      - condition: state
+        entity_id: light.living_room
+        state: ["on", "off"]
+    actions:
+      - action: "switch.turn_{{ states('light.living_room') }}"
+        target:
+          entity_id: switch.intercom_<mac>_state_1
+```
+
+Instead of the MQTT trigger you can pick the device trigger "Taste 1" in the automation editor. To remove the state again, publish `None` to `esp-intercom/intercom_<mac>/state/1/set` (action `mqtt.publish`); Home Assistant then shows it as unknown.
+
 **Security:** anyone who can publish to the broker can open the door. Use broker authentication (the Mosquitto add-on requires it by default) or turn `HA_MQTT_DOOR_ENABLE` off.
 
-On the home screen, the three buttons are square tiles: icon above the label, a bigger icon without label, or only the label. They flash green when the press was sent to Home Assistant and red when MQTT is not connected.
+On the home screen, the three buttons are square tiles: icon above the label, a bigger icon without label, or only the label. They flash green when the press was sent to Home Assistant and red when MQTT is not connected (a button that is already red because its state is off flashes dark instead).
 
-State changes made on the device (bell, brightness, labels) are sent right away by a small sender task, so the LVGL task never waits for the network.
+State changes made on the device (bell, brightness, labels, button states) are sent right away by a small sender task, so the LVGL task never waits for the network.
 
 ## Wi-Fi notes
 
