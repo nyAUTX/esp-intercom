@@ -31,5 +31,9 @@ void ui_brightness_tick(void);          // every second (LVGL task)
 bool ui_sbahn_icons_enabled(void);
 bool ui_ubahn_icons_enabled(void);
 
+/** Minutes until a tapped direction goes back to the default one (settings page "Präferenzen",
+ *  saved), DIR_RESET_NEVER = stays until tapped again. */
+int ui_dir_reset_minutes(void);
+
 /** Open the settings screen (call from the LVGL task, e.g. an event callback). */
 void ui_settings_open(void);

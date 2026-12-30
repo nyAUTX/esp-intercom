@@ -152,6 +152,7 @@ add_executable(esp_intercom_sim
     ${FW}/components/transit/src/transit_fetch.c
     ${FW}/components/ui/ui.c
     ${FW}/components/ui/ui_settings.c
+    ${FW}/components/ui/dir_reset.c
     ${FW}/components/ui/mdi_icons.c
     ${FW}/components/ui/img_sbahn_80.c
     ${FW}/components/ui/img_airplane_22.c

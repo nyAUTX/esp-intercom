@@ -14,6 +14,7 @@
 #include "lwip/ip4_addr.h"
 #include "net.h"
 #include "ui_internal.h"
+#include "dir_reset.h"
 #include "esp_timer.h"
 #include "bsp/display.h"
 #include "nvs.h"
@@ -768,6 +769,77 @@ static void on_icons_switch(lv_event_t *e)
 }
 
 // --------------------------------------------------------------------------
+// Time until a tapped direction goes back to the default: slider, or off = stays until tapped
+// again (saved in NVS)
+// --------------------------------------------------------------------------
+
+static lv_obj_t *s_dir_slider;  // in steps of DIR_RESET_STEP minutes
+static lv_obj_t *s_dir_value;
+static int s_dir_min = -1;      // slider value in minutes (kept while switched off), -1 = not loaded yet
+static bool s_dir_auto = true;  // go back at all
+
+static void dir_load(void)
+{
+    if (s_dir_min >= 0) {
+        return;
+    }
+    uint8_t minutes = DIR_RESET_DEFAULT, on = 1;
+    nvs_handle_t h;
+    if (nvs_open("ui", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "dirmin", &minutes);
+        nvs_get_u8(h, "dirauto", &on);
+        nvs_close(h);
+    }
+    s_dir_min = dir_reset_clamp(minutes);
+    s_dir_auto = on != 0;
+}
+
+int ui_dir_reset_minutes(void)
+{
+    dir_load();
+    return s_dir_auto ? s_dir_min : DIR_RESET_NEVER;
+}
+
+static void dir_save(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "dirmin", (uint8_t)s_dir_min);
+        nvs_set_u8(h, "dirauto", s_dir_auto ? 1 : 0);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static void dir_refresh_widgets(void)
+{
+    lv_obj_set_state(s_dir_slider, LV_STATE_DISABLED, !s_dir_auto);
+    if (s_dir_auto) {
+        lv_label_set_text_fmt(s_dir_value, "%d min", s_dir_min);
+    } else {
+        lv_label_set_text(s_dir_value, "nie");
+    }
+}
+
+static void on_dir_slider(lv_event_t *e)
+{
+    const int minutes = lv_slider_get_value(s_dir_slider) * DIR_RESET_STEP;
+    if (lv_event_get_code(e) == LV_EVENT_VALUE_CHANGED) {
+        lv_label_set_text_fmt(s_dir_value, "%d min", minutes);  // live while dragging
+    } else if (minutes != s_dir_min) {
+        s_dir_min = minutes;  // on release: one flash write
+        dir_save();
+    }
+}
+
+static void on_dir_switch(lv_event_t *e)
+{
+    s_dir_auto = lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED);
+    dir_save();
+    dir_refresh_widgets();
+}
+
+// --------------------------------------------------------------------------
 // Relay type of the buzzer mute output (OC2): saved and applied by fermax_io
 // --------------------------------------------------------------------------
 
@@ -947,7 +1019,9 @@ static void on_info_clicked(lv_event_t *e)
     label(panel, g_ui_font.title, COLOR_TEXT, "Info");
 
     info_section(panel, "BEDIENUNG", false);
-    info_line(panel, "Zeile antippen", "Gegenrichtung (für 30 Minuten)");
+    char help[64];
+    dir_reset_help(help, sizeof(help), ui_dir_reset_minutes());
+    info_line(panel, "Zeile antippen", help);
     info_line(panel, "Zeile halten", "Die nächsten 15 Abfahrten mit Ziel");
     info_line(panel, "Klingel halten", "Gegensprechanlage und Türklingel einzeln");
     info_line(panel, "Uhrzeit halten", "Einstellungen");
@@ -1056,8 +1130,8 @@ static void build_main(void)
     bl_refresh_widgets();
 
     // Menu.
-    menu_entry(s_scr, "Präferenzen", ambient_present() ? "Zugtyp-Symbole und gelernte Helligkeit"
-                                                        : "Zugtyp-Symbole für S-Bahn und U-Bahn",
+    menu_entry(s_scr, "Präferenzen", ambient_present() ? "Gegenrichtung, Zugtyp-Symbole, gelernte Helligkeit"
+                                                        : "Gegenrichtung und Zugtyp-Symbole",
                on_disp_clicked);
     s_conn_summary = menu_entry(s_scr, "Verbindungen", "", on_conn_clicked);
     menu_entry(s_scr, "Info", "Bedienung und Datenquellen", on_info_clicked);
@@ -1099,6 +1173,38 @@ static void icon_switch_row(lv_obj_t *parent, int which, const char *title, cons
 static void build_disp(void)
 {
     s_disp = page_create("Präferenzen", on_disp_back);
+
+    // Back to the default direction after a tap: slider and switch, like the brightness card.
+    lv_obj_t *d = card(s_disp);
+    lv_obj_t *head = plain_row(d);
+    lv_obj_set_flex_align(head, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    label(head, g_ui_font.body, COLOR_MUTED, "Gegenrichtung zurücksetzen");
+    s_dir_value = label(head, g_ui_font.body, COLOR_TEXT, "");
+
+    s_dir_slider = lv_slider_create(d);
+    lv_obj_set_size(s_dir_slider, lv_pct(94), 24);  // knob overhangs the bar: leave room
+    lv_obj_set_style_margin_ver(s_dir_slider, 14, 0);
+    lv_obj_set_style_pad_all(s_dir_slider, 10, LV_PART_KNOB);  // big enough to grab
+    lv_obj_set_style_bg_color(s_dir_slider, lv_color_hex(COLOR_ACCENT), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s_dir_slider, lv_color_hex(COLOR_TEXT), LV_PART_KNOB);
+    lv_obj_set_style_opa(s_dir_slider, LV_OPA_40, LV_STATE_DISABLED);  // "nie"
+    lv_slider_set_range(s_dir_slider, DIR_RESET_MIN / DIR_RESET_STEP, DIR_RESET_MAX / DIR_RESET_STEP);
+    dir_load();
+    lv_slider_set_value(s_dir_slider, s_dir_min / DIR_RESET_STEP, LV_ANIM_OFF);
+    lv_obj_add_event_cb(s_dir_slider, on_dir_slider, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(s_dir_slider, on_dir_slider, LV_EVENT_RELEASED, NULL);
+
+    lv_obj_t *dir_row = plain_row(d);
+    lv_obj_t *dir_sw = lv_switch_create(dir_row);
+    lv_obj_set_size(dir_sw, 96, 50);
+    lv_obj_set_style_bg_color(dir_sw, lv_color_hex(COLOR_ACCENT), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    if (s_dir_auto) {
+        lv_obj_add_state(dir_sw, LV_STATE_CHECKED);
+    }
+    lv_obj_add_event_cb(dir_sw, on_dir_switch, LV_EVENT_VALUE_CHANGED, NULL);
+    label(dir_row, g_ui_font.body, COLOR_TEXT, "Automatisch");
+    dir_refresh_widgets();
+
     lv_obj_t *c = card(s_disp);
     label(c, g_ui_font.body, COLOR_MUTED, "Zugtyp-Symbole in der Detailansicht");
     icon_switch_row(c, ICONS_SBAHN, "S-Bahn", "Cityjet Desiro ML oder Doppelstock", &img_cityjet_desiro);

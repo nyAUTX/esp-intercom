@@ -12,6 +12,7 @@
 #include "transit_parse.h"  // oebb_vehicle_t
 #include "ui.h"
 #include "ui_internal.h"
+#include "dir_reset.h"
 #include "fermax_io.h"
 #include "nvs.h"
 #include "freertos/queue.h"
@@ -69,7 +70,6 @@ static const lv_image_dsc_t *vehicle_icon(const board_row_cfg_t *cfg, const boar
 }
 
 #define MAX_ROWS         8
-#define MANUAL_DIR_S     (30 * 60)  // a direction chosen by tapping is kept this long
 #define STALE_AFTER_S    300        // data older than this is greyed out
 #define CLOCK_AFTER_MIN  45         // detail view: further away = clock time ("16:25") instead of minutes
 #define ROW_MAX_MIN      50         // home screen rows: minutes only, up to this far away
@@ -106,7 +106,7 @@ typedef struct {
     lv_obj_t  *empty_time;  //   "22:31" (minutes font, white; hidden for "keine Abfahrten")
     int        base;        // default direction right now: 0, or 1 while direction 0 has no departures
     int        manual_dir;  // direction chosen by tapping, -1 = none (follow base)
-    int64_t    manual_at;   // monotonic seconds of the tap; expires after MANUAL_DIR_S
+    int64_t    manual_at;   // monotonic seconds of the tap; expires after ui_dir_reset_minutes()
     int        dir;         // direction currently shown
 } row_ui_t;
 
@@ -810,7 +810,7 @@ static void on_row_clicked(lv_event_t *e)
     row_ui_t *r = &s_rows[i];
     // Store the chosen direction itself (not "flipped"), so it stays put even if the
     // automatic default changes meanwhile. Tapping again switches back.
-    r->manual_dir = 1 - r->dir;
+    r->manual_dir = dir_reset_tap(r->dir, r->base, ui_dir_reset_minutes());
     r->manual_at = mono_s();
     row_apply_dir(i, false);
 }
@@ -886,8 +886,8 @@ static void update_row(size_t i, const board_row_data_t *data, int64_t now, bool
         const bool has1 = board_next_deps_prefix(&data->dir[1], now, g_board_min_minutes, pfx, deps, 1) > 0;
         r->base = (!has0 && has1) ? 1 : 0;
     }
-    if (r->manual_dir >= 0 && mono_s() - r->manual_at >= MANUAL_DIR_S) {
-        r->manual_dir = -1;  // back to the automatic default after 30 minutes
+    if (r->manual_dir >= 0 && dir_reset_due(mono_s() - r->manual_at, ui_dir_reset_minutes())) {
+        r->manual_dir = -1;  // back to the automatic default after the configured time
     }
     row_apply_dir(i, false);
 

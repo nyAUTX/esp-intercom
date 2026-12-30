@@ -248,7 +248,7 @@ typedef struct {
 
 ### 2.4 Board configuration: Praterstern (implemented in `firmware/components/transit/src/board_config.c`)
 
-One row per line. The row shows the default direction; tapping it switches to the other direction for 30 minutes or until tapped again. Each row shows the next 3 departures that are **≥ 5 min** away (closer ones can't be reached on foot). Format: `[U2] Karlsplatz   6  10  14  min`, with the badge in the line colour.
+One row per line. The row shows the default direction; tapping it switches to the other direction for 30 minutes (configurable in the settings: 5–120 minutes or never) or until tapped again. Each row shows the next 3 departures that are **≥ 5 min** away (closer ones can't be reached on foot). Format: `[U2] Karlsplatz   6  10  14  min`, with the badge in the line colour.
 
 | Row | Source | Default direction | Opposite (tap) |
 |---|---|---|---|

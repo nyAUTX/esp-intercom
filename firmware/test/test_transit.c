@@ -13,6 +13,7 @@
 #include "http_date.h"
 #include "ha_button.h"
 #include "fermax_relay.h"
+#include "dir_reset.h"
 
 static int g_failures;
 static int g_checks;
@@ -867,6 +868,42 @@ static void test_fermax_relay(void)
     CHECK(fermax_mute_level(true, false) == 1);
 }
 
+static void test_dir_reset(void)
+{
+    // Range and step; the default is a valid setting.
+    CHECK(dir_reset_clamp(DIR_RESET_DEFAULT) == 30);
+    CHECK(dir_reset_clamp(0) == 5);
+    CHECK(dir_reset_clamp(5) == 5);
+    CHECK(dir_reset_clamp(32) == 30);
+    CHECK(dir_reset_clamp(33) == 35);
+    CHECK(dir_reset_clamp(120) == 120);
+    CHECK(dir_reset_clamp(255) == 120);
+
+    CHECK(!dir_reset_due(30 * 60 - 1, 30));
+    CHECK(dir_reset_due(30 * 60, 30));
+    CHECK(!dir_reset_due(5 * 60 - 1, 5));
+    CHECK(dir_reset_due(5 * 60, 5));
+    CHECK(!dir_reset_due((int64_t)365 * 86400, DIR_RESET_NEVER));
+
+    // Timed: a tap always holds the other direction.
+    CHECK(dir_reset_tap(0, 0, 30) == 1);
+    CHECK(dir_reset_tap(1, 0, 30) == 0);
+    CHECK(dir_reset_tap(1, 1, 30) == 0);
+    // Never: the opposite direction is held, tapping back follows the default again.
+    CHECK(dir_reset_tap(0, 0, DIR_RESET_NEVER) == 1);
+    CHECK(dir_reset_tap(1, 0, DIR_RESET_NEVER) == -1);
+    CHECK(dir_reset_tap(1, 1, DIR_RESET_NEVER) == 0);  // default is 1 (0 has no departures)
+    CHECK(dir_reset_tap(0, 1, DIR_RESET_NEVER) == -1);
+
+    char text[64];
+    dir_reset_help(text, sizeof(text), 30);
+    CHECK(strcmp(text, "Gegenrichtung (für 30 Minuten)") == 0);
+    dir_reset_help(text, sizeof(text), 120);
+    CHECK(strcmp(text, "Gegenrichtung (für 120 Minuten)") == 0);
+    dir_reset_help(text, sizeof(text), DIR_RESET_NEVER);
+    CHECK(strcmp(text, "Gegenrichtung (bis zum nächsten Antippen)") == 0);
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "test/fixtures";
@@ -877,6 +914,7 @@ int main(int argc, char **argv)
     test_http_date();
     test_ha_button();
     test_fermax_relay();
+    test_dir_reset();
     test_wl(fixtures);
     test_wl_traffic_info(fixtures);
     test_oebb(fixtures);

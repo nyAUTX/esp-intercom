@@ -145,7 +145,7 @@ Configured in `components/transit/src/board_config.c`:
 
 - Stop: Praterstern.
 - Rows: U2, U1, O (Wiener Linien), S-Bahn + REX (ÖBB).
-- Each row has a default direction and an opposite one; tapping a row switches direction for 30 min (or until tapped again). If the default direction has no departures, the other one is shown until it does.
+- Each row has a default direction and an opposite one; tapping a row switches direction for 30 min (or until tapped again). Settings → Präferenzen → **Gegenrichtung zurücksetzen** changes the time (5–120 min in steps of 5, saved in NVS); with **Automatisch** off, the tapped direction stays until the row is tapped again (or the board restarts). If the default direction has no departures, the other one is shown until it does.
 - Row text: Wiener Linien rows show the next train's destination (also when it ends before the terminus, e.g. Aspernstraße). The S-Bahn shows "Meidling" / "Floridsdorf"; airport trains (S7, REX 7) get an aeroplane icon.
 - Under each time: line = accessible vehicle, dot = not (`foldingRamp` for U-Bahn, `barrierFree` otherwise). Not shown for tram O or ÖBB. Green icon = live time; `*` (alternating) = departing now.
 - Holding a row opens an overview of the next 15 departures with destination (S-Bahn/REX also with the line), including ones under 5 min (grey). It updates live and closes on a tap or after 30 minutes.
@@ -157,7 +157,7 @@ Configured in `components/transit/src/board_config.c`:
 - On the home screen, departures less than 5 minutes away are hidden.
 - The home screen rows show minutes only, for departures up to 50 minutes away. Later ones are left out, so a row may show only one or two times. If nothing goes within 50 minutes, the row shows "Nächste Abfahrt" (small, grey) with the time below it in the minutes font ("22:31"). In the detail view, departures more than 45 minutes away show their clock time ("16:25"), with the live icon.
 - U1/U2/O overview: after the live departures from the realtime monitor (~70 minutes), scheduled times from the Wiener Linien timetable (open data routing service, EFA `XML_DM_REQUEST`, stop 60201040, U-Bahn + tram, one request every 10 minutes starting 50 minutes ahead) fill the list up to 16. Directions come from the timetable's H/R flag (`wl_tt_dir` in `board_config.c`). Scheduled times have no live icon and no accessibility marker.
-- Hold the clock/date line to open the settings: brightness, train icons, "Verbindungen" (Wi-Fi, Home Assistant), info.
+- Hold the clock/date line to open the settings: brightness, direction reset, train icons, "Verbindungen" (Wi-Fi, Home Assistant), info.
 - Data: Wiener Linien in **one** request for all rows and both directions every 15 s; ÖBB one request per direction (2) every 40 s. Switching direction never triggers a request.
 - ÖBB source: HAFAS `mgate` (JSON). A departure with a real-time time (`dTimeR`) is live (green icon), also when on time; without `dTimeR` it is timetable-only. Needs the client ID of ÖBB's web timetable (menuconfig → Departures (ÖBB)). If mgate fails, `stboard.exe` is used automatically (no key, but it only marks delayed trains as live).
 
