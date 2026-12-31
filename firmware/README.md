@@ -312,3 +312,11 @@ With the right setting, the bell button, the saved state and Home Assistant show
 The original handset stays connected for calls and talking, so the ESP needs only these two outputs. As built, both are Seeed Grove Optocoupler Relay (M281) modules (normally open, CTR high = relay closed), powered from 3.3 V, with OC2 in series with the buzzer coil: **turn the Klingelrelais setting on**. A 10 kΩ pull-up on GPIO48 keeps the bell on during reset and in the bootloader; it is then silent for a moment until the firmware has loaded the setting. Schematic (KiCad 10, together with the light sensor): [`hardware/interface`](../hardware/interface/esp-intercom-interface.kicad_sch).
 
 ![Interface schematic](../docs/images/interface-schematic.svg)
+
+As PNG: [whole sheet](../docs/images/interface-schematic.png). Details:
+
+| 40-pin header (J1) | Light sensor (U1) |
+|---|---|
+| ![40-pin header](../docs/images/interface-schematic-header.png) | ![Light sensor](../docs/images/interface-schematic-sensor.png) |
+
+![Door opener and bell relays](../docs/images/interface-schematic-relays.png)
