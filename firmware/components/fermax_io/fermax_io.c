@@ -39,7 +39,7 @@ esp_err_t fermax_io_init(void)
         .pin_bit_mask = (1ULL << PIN_DOOR) | (1ULL << PIN_BUZZER_MUTE),
         .mode = GPIO_MODE_OUTPUT,
         .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_ENABLE,  // in addition to the 100k on the board
+        .pull_down_en = GPIO_PULLDOWN_ENABLE,  // in addition to the 10k on the relay module
         .intr_type = GPIO_INTR_DISABLE,
     };
     ESP_RETURN_ON_ERROR(gpio_config(&out_cfg), TAG, "outputs");
